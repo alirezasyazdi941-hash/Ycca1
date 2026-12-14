@@ -71,5 +71,31 @@
   </head>
   <body class="bg-[#080b10] text-slate-100 antialiased min-h-screen">
     <div id="tests-root" class="max-w-[1100px] mx-auto px-4 sm:px-6 py-6"></div>
+    <section id="cog-tests-root" class="max-w-[1100px] mx-auto px-4 sm:px-6 pb-10">
+      <div class="border border-sky-400/20 bg-[#030508] p-4 font-mono text-xs text-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-sky-400/20">
+          <span class="text-sky-300 font-semibold">YCCA Cognitive Architecture Verification Suite (Stages 1–17)</span>
+          <div class="flex items-center gap-3">
+            <span id="cog-tests-summary" class="text-slate-400">Running…</span>
+            <a href="./void.html" class="text-sky-300 underline">Open VOID Workspace</a>
+          </div>
+        </div>
+        <ul id="cog-tests-list" class="mt-3 space-y-1"></ul>
+      </div>
+    </section>
+    <script type="module">
+      import { runCognitiveArchitectureTests } from './ycca-cog-tests.mjs';
+      const listEl = document.getElementById('cog-tests-list');
+      const sumEl = document.getElementById('cog-tests-summary');
+      runCognitiveArchitectureTests((step) => {
+        const li = document.createElement('li');
+        li.className = step.passed ? 'text-teal-300' : 'text-rose-400';
+        li.textContent = `[${step.passed ? 'PASS' : 'FAIL'}] ${step.name} (${step.ms}ms)${step.error ? ' — ' + step.error : ''}`;
+        listEl.appendChild(li);
+      }).then((summary) => {
+        sumEl.textContent = `${summary.passed}/${summary.total} passed`;
+        sumEl.className = summary.allPassed ? 'text-teal-300 font-semibold' : 'text-rose-400 font-semibold';
+      });
+    </script>
   </body>
 </html>

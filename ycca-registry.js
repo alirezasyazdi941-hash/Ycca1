@@ -225,13 +225,26 @@ export class ModuleRegistry {
 
   search(query, { enabledOnly = true } = {}) {
     const q = String(query || '').toLowerCase().trim();
-    const tokens = q.split(/[\s،,.;:!?؟]+/u).filter((t) => t.length > 1);
+    const tokens = q.split(/[\s،,.;:!?؟()«»"'/\\]+/u).filter((t) => t.length > 1);
     const items = this.list({ enabledOnly });
     if (!q) return items;
 
     return items
       .map((m) => {
-        const hay = [
+        const hayTokens = new Set(
+          [
+            m.id,
+            m.description,
+            ...(m.domain || []),
+            ...(m.capabilities || []),
+            ...(m.examples || []),
+          ]
+            .join(' ')
+            .toLowerCase()
+            .split(/[\s،,.;:!?؟()«»"'/\\._\-]+/u)
+            .filter(Boolean)
+        );
+        const hayStr = [
           m.id,
           m.description,
           ...(m.domain || []),
@@ -241,9 +254,10 @@ export class ModuleRegistry {
           .join(' ')
           .toLowerCase();
         let score = 0;
-        if (hay.includes(q)) score += 3;
+        if (q.length >= 3 && hayStr.includes(q)) score += 3;
         for (const tok of tokens) {
-          if (hay.includes(tok)) score += 1;
+          if (hayTokens.has(tok)) score += 2;
+          else if (tok.length >= 4 && hayStr.includes(tok)) score += 1;
         }
         return { manifest: m, score };
       })
@@ -517,6 +531,17 @@ export class CompositeCapabilityCatalog {
       ['what', 'چیست'],
       ['how', 'چگونه'],
       ['why', 'چرا'],
+      ['gravity', 'گرانش'],
+      ['energy', 'انرژی'],
+      ['force', 'نیرو'],
+      ['velocity', 'سرعت'],
+      ['planet', 'سیاره'],
+      ['star', 'ستاره'],
+      ['orbit', 'مدار'],
+      ['galaxy', 'کهکشان'],
+      ['algorithm', 'الگوریتم'],
+      ['code', 'کد'],
+      ['function', 'تابع'],
     ]);
     const NADER_PHRASES = new Map([
       ['hello friend', 'سلام دوست'],
@@ -524,12 +549,14 @@ export class CompositeCapabilityCatalog {
       ['good night', 'شب بخیر'],
       ['thank you', 'سپاسگزارم'],
       ['mathematical proof', 'اثبات ریاضی'],
+      ['escape velocity', 'سرعت گریز'],
     ]);
     const REVERSE_LEXICON = new Map();
     for (const [en, fa] of NADER_LEXICON.entries()) {
       if (fa && !REVERSE_LEXICON.has(fa)) REVERSE_LEXICON.set(fa, en);
     }
 
+    const levenshtein = this._atomics.get('levenshtein');
     const naderAdapter = {
       normalize: normText,
       lookupExact(word) {
@@ -541,18 +568,50 @@ export class CompositeCapabilityCatalog {
         if (REVERSE_LEXICON.has(w)) return { word: w, translation: REVERSE_LEXICON.get(w), dir: 'fa->en' };
         return null;
       },
-      localTranslateText(text, style = 'neutral') {
+      lookupFuzzy(word, maxDistance = 2) {
+        const w = normText(word).toLowerCase();
+        if (!w) return { match: null, distance: Infinity };
+        const exact = naderAdapter.lookupExact(w);
+        if (exact) return { match: exact, distance: 0 };
+        let best = null;
+        let bestDist = Infinity;
+        for (const [en, fa] of NADER_LEXICON.entries()) {
+          if (Math.abs(en.length - w.length) > maxDistance) continue;
+          const d = levenshtein(w, en);
+          if (d <= maxDistance && d < bestDist) {
+            bestDist = d;
+            best = { word: en, translation: fa, dir: 'en->fa', input: w };
+          }
+        }
+        for (const [fa, en] of REVERSE_LEXICON.entries()) {
+          if (Math.abs(fa.length - w.length) > maxDistance) continue;
+          const d = levenshtein(w, fa);
+          if (d <= maxDistance && d < bestDist) {
+            bestDist = d;
+            best = { word: fa, translation: en, dir: 'fa->en', input: w };
+          }
+        }
+        return { match: best, distance: bestDist };
+      },
+      localTranslateText(text, style = 'neutral', glossary = null) {
         if (typeof globalThis !== 'undefined' && typeof globalThis.localTranslateText === 'function') {
-          return globalThis.localTranslateText(text, style);
+          return globalThis.localTranslateText(text, style, glossary);
         }
         const cleaned = normText(text);
         const lower = cleaned.toLowerCase();
-        if (NADER_PHRASES.has(lower)) {
+        const glossaryMap = new Map(
+          Object.entries(glossary && typeof glossary === 'object' ? glossary : {}).map(([k, v]) => [
+            normText(k).toLowerCase(),
+            String(v),
+          ])
+        );
+        if (glossaryMap.size === 0 && NADER_PHRASES.has(lower)) {
           return {
             translation: NADER_PHRASES.get(lower),
             coverage: 1,
             unknown: [],
             matchedTerms: [lower],
+            fuzzyTerms: [],
             style,
           };
         }
@@ -560,12 +619,19 @@ export class CompositeCapabilityCatalog {
         const out = [];
         const unknown = [];
         const matched = [];
+        const fuzzyTerms = [];
         let meaningful = 0;
         let covered = 0;
         for (const raw of words) {
           const w = raw.replace(/^[.,!?؟،؛:"'()]+|[.,!?؟،؛:"'()]+$/gu, '');
           const lw = w.toLowerCase();
-          if (NADER_LEXICON.has(lw)) {
+          if (glossaryMap.has(lw)) {
+            const gVal = glossaryMap.get(lw);
+            out.push(gVal);
+            meaningful += 1;
+            covered += 1;
+            matched.push(`${w}->${gVal}[glossary]`);
+          } else if (NADER_LEXICON.has(lw)) {
             const tr = NADER_LEXICON.get(lw);
             if (tr) out.push(tr);
             meaningful += 1;
@@ -578,27 +644,40 @@ export class CompositeCapabilityCatalog {
             covered += 1;
             matched.push(`${w}->${tr}`);
           } else {
-            meaningful += 1;
-            unknown.push(w);
-            out.push(w);
+            const fz = w.length >= 4 ? naderAdapter.lookupFuzzy(w, 1) : { match: null };
+            if (fz.match && fz.match.translation) {
+              out.push(fz.match.translation);
+              meaningful += 1;
+              covered += 0.85;
+              fuzzyTerms.push(`${w}~${fz.match.word}->${fz.match.translation}`);
+              matched.push(`${w}~>${fz.match.translation}`);
+            } else {
+              meaningful += 1;
+              unknown.push(w);
+              out.push(w);
+            }
           }
         }
-        const coverage = meaningful ? Number((covered / meaningful).toFixed(3)) : 0;
+        const coverage = meaningful ? Number(Math.min(1, covered / meaningful).toFixed(3)) : 0;
         let translation = out.join(' ').trim();
         if (style === 'formal' && translation) translation = `${translation}.`;
-        return { translation, coverage, unknown, matchedTerms: matched, style };
+        if (style === 'concise' && translation) translation = translation.replace(/\s+/g, ' ').trim();
+        return { translation, coverage, unknown, matchedTerms: matched, fuzzyTerms, style };
       },
     };
     this.registerAtomic('nader', naderAdapter);
 
-    // VoiceNotes local adapter (notes state, TTS, clipboard)
+    // VoiceNotes local adapter (audio-to-text normalization, notes state, TTS, clipboard)
     const voiceNotesMemory = [];
     this.registerAtomic('voiceNotes', {
       list: () => [...voiceNotesMemory],
       save: (note) => {
+        const rawTranscript = note?.audioTranscript || note?.text || '';
+        const normalizedText = normText(rawTranscript);
         const entry = {
           id: note?.id || `vn_${Date.now()}`,
-          text: normText(note?.text || ''),
+          text: normalizedText,
+          source: note?.audioTranscript ? 'voice_transcript' : 'text_note',
           tags: Array.isArray(note?.tags) ? note.tags : [],
           createdAt: new Date().toISOString(),
         };
@@ -714,13 +793,8 @@ export class CompositeCapabilityCatalog {
         return { script: fa > 0 && en > 0 ? 'mixed' : fa > 0 ? 'fa' : 'en', faChars: fa, enChars: en };
       }],
       ['lang.nader_lookup_exact', 'language_translation', 'Exact lexicon lookup via Nader adapter.', false, (p, _c, a) => a.get('nader').lookupExact(p.term)],
-      ['lang.nader_fuzzy_match', 'language_translation', 'Fuzzy spelling match over Nader bilingual lexicon.', false, (p, _c, a) => {
-        const q = a.get('normText')(p.term || '').toLowerCase();
-        const exact = a.get('nader').lookupExact(q);
-        if (exact) return { match: exact, distance: 0 };
-        return { match: null, distance: Infinity };
-      }],
-      ['lang.nader_translate_local', 'language_translation', 'Translate phrases/sentences locally with coverage & unknown tracking.', false, (p, _c, a) => a.get('nader').localTranslateText(p.text, p.style || 'neutral')],
+      ['lang.nader_fuzzy_match', 'language_translation', 'Fuzzy spelling match (Levenshtein<=2) over Nader bilingual lexicon.', false, (p, _c, a) => a.get('nader').lookupFuzzy(p.term || '', p.maxDistance ?? 2)],
+      ['lang.nader_translate_local', 'language_translation', 'Translate phrases/sentences locally with coverage, glossary & unknown tracking.', false, (p, _c, a) => a.get('nader').localTranslateText(p.text, p.style || 'neutral', p.glossary || null)],
       ['lang.apply_style_register', 'language_translation', 'Adapt Persian/English phrasing to formal or concise register.', false, (p, _c, a) => {
         const base = a.get('normText')(p.text);
         return { styled: p.style === 'formal' ? `${base} (سبک رسمی)` : base, style: p.style || 'neutral' };

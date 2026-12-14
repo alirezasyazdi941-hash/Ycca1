@@ -1,7 +1,7 @@
 /**
- * Stage 9: VOID / Obsidian Ice UI Controller
+ * Stage 9 & Stage 11–16: VOID / Obsidian Ice UI Controller
  * Responsive mobile/desktop detection, FA/EN RTL/LTR switching, Worker-isolated execution,
- * Module Rail live status, Metacognitive Gutter, and safe local JS module installer.
+ * NLC Cortex status & connect action, Local RAG ingestion, ECE/Brier telemetry & Markdown export.
  */
 
 import { APCA_FEATURE_NAMES } from './ycca-apca-router.js';
@@ -14,6 +14,7 @@ const I18N = {
     title: 'YCCA · فضای کاری شناختی VOID',
     rail: 'ریل ماژول‌ها',
     install: 'نصب ماژول محلی JS (آفلاین)',
+    ragUpload: 'افزودن دانش محلی به RAG',
     caps: 'توانمندی‌های مرکب',
     ws: 'ردپای فضای کاری مشترک',
     claims: 'ادعاها (Claims)',
@@ -25,11 +26,15 @@ const I18N = {
     mem: 'حافظهٔ تجربه‌های اخیر',
     sideFx: 'مجوز اثرات جانبی',
     run: 'اجرا',
+    runSample: 'اجرای نمونه',
+    connectNlc: 'اتصال NLC',
+    exportMd: 'گزارش Markdown',
   },
   en: {
     title: 'YCCA · VOID COGNITIVE WORKSPACE',
     rail: 'Module Rail',
     install: 'Install Local JS Module (Offline)',
+    ragUpload: 'Ingest Local Corpus (RAG)',
     caps: 'Composite Capabilities',
     ws: 'Workspace Trace',
     claims: 'Claims',
@@ -41,6 +46,9 @@ const I18N = {
     mem: 'Recent Experiences',
     sideFx: 'Allow Side Effects',
     run: 'Run',
+    runSample: 'Run Sample',
+    connectNlc: 'Connect NLC',
+    exportMd: 'Export MD Report',
   },
 };
 
@@ -62,6 +70,7 @@ function applyLang(lang) {
   el('ui-title').textContent = t.title;
   el('t-rail-title').textContent = t.rail;
   el('t-install-title').textContent = t.install;
+  el('t-rag-upload-title').textContent = t.ragUpload;
   el('t-cap-title').textContent = t.caps;
   el('t-ws-title').textContent = t.ws;
   el('t-claims-title').textContent = t.claims;
@@ -73,6 +82,20 @@ function applyLang(lang) {
   el('t-mem-title').textContent = t.mem;
   el('t-side-fx').textContent = t.sideFx;
   el('btn-run').textContent = t.run;
+  el('btn-sample-run').textContent = t.runSample;
+  el('btn-connect-nlc').textContent = t.connectNlc;
+  el('btn-export-md').textContent = t.exportMd;
+}
+
+function renderNlcHeader() {
+  const st = orchestrator.getNlcStatus();
+  if (st.loaded) {
+    el('meta-nlc').textContent = `NLC cortex: loaded (${st.checkpointName || st.preset} · ep=${st.epochsTrained})`;
+  } else {
+    el('meta-nlc').textContent = 'NLC cortex: deterministic fallback';
+  }
+  const cStats = orchestrator.getCorpusStats();
+  el('meta-corpus').textContent = `corpus: ${cStats.totalChunks} chunks`;
 }
 
 function renderModuleRail() {
@@ -108,7 +131,8 @@ function renderModuleRail() {
 
   const capCount = orchestrator.registry.capabilities.count();
   el('meta-caps').textContent = `capabilities: ${capCount}`;
-  el('cap-summary').textContent = `${capCount} composite capabilities active across 6 domain families (atomic tools hidden).`;
+  el('cap-summary').textContent = `${capCount} composite capabilities across 6 domain families · ${mods.length} modules registered.`;
+  renderNlcHeader();
 }
 
 function renderList(containerId, items, formatter, emptyText) {
@@ -138,6 +162,10 @@ function renderRunResult(res) {
     `verdict=${sup.verdict} · strategy=${res.plan.strategy} · confidence=${sup.confidence} · ` +
     `coverage=${sup.evidenceCoverage} · elapsed=${res.elapsedMs}ms`;
 
+  const stepSummary = (res.plan.steps || []).map((s) => `${s.stepId}:${s.moduleId}`).join(' → ') || 'none (direct gate)';
+  el('plan-dsl-line').textContent =
+    `Plan DSL: ${stepSummary} · Budget: ${ws.budget?.stepsUsed || 0}/${ws.budget?.maxSteps || 8} steps (${ws.budget?.elapsedMs || 0}ms)`;
+
   el('answer-output').textContent = res.answer || '';
 
   renderList(
@@ -161,16 +189,19 @@ function renderRunResult(res) {
   renderList(
     'traces-list',
     ws.toolTraces,
-    (t) => `${t.stepId} · ${t.moduleId} (${t.capability || ''}) -> ${t.status} [${t.ms}ms]${t.error ? ` err=${t.error}` : ''}`,
+    (t) => `${t.stepId} · ${t.moduleId} (${t.capability || ''}) -> ${t.status} [${t.ms}ms, claims=${t.claimsProduced ?? 0}]${t.error ? ` err=${t.error}` : ''}`,
     '—'
   );
 
-  // Metacognitive Gutter
+  const nlcStatus = res.nlcStatus || orchestrator.getNlcStatus();
+  const cStats = res.corpusStats || orchestrator.getCorpusStats();
   el('apca-decision').textContent =
     `APCA Strategy: ${res.plan.strategy}\n` +
+    `Effective Modules: ${(sup.effectiveModules || []).join(', ') || 'none'}\n` +
     `Reasons: ${(sup.reasons || []).join(' | ')}\n` +
     `Epistemic Score: ${sup.epistemicScore}\n` +
-    `NLC Cortex: ${res.plan.nlcCalibration ? 'active' : 'deterministic-fallback'}`;
+    `NLC Cortex: ${nlcStatus.loaded ? `loaded (${nlcStatus.checkpointName})` : 'deterministic-fallback'}\n` +
+    `Worker: isolated · Corpus Chunks: ${cStats.totalChunks}`;
 
   el('gutter-warnings').textContent =
     sup.warnings?.length ? `Warnings: ${sup.warnings.join(' | ')}` : 'Warnings: none';
@@ -194,15 +225,24 @@ function renderRunResult(res) {
   });
 
   renderModuleRail();
-  void renderExperiences();
+  void renderExperiencesAndTelemetry(res.telemetry);
 }
 
-async function renderExperiences() {
-  const exps = await orchestrator.memory.listExperiences(8);
+async function renderExperiencesAndTelemetry(telemetryOverride = null) {
+  const [exps, telemetry] = await Promise.all([
+    orchestrator.memory.listExperiences(8),
+    telemetryOverride ? Promise.resolve(telemetryOverride) : orchestrator.memory.getTelemetrySummary(),
+  ]);
+
+  el('calibration-summary').textContent =
+    `Calibration (N=${telemetry.totalExperiences}): ECE=${telemetry.ece} · Brier=${telemetry.brier} · ` +
+    `Accept=${Math.round(telemetry.acceptRate * 100)}% · Abstain=${Math.round(telemetry.abstentionRate * 100)}% · ` +
+    `Fallback=${Math.round(telemetry.fallbackRate * 100)}%`;
+
   renderList(
     'memory-list',
     exps,
-    (e) => `[${e.verdict}] ${e.strategy} · ${e.query.slice(0, 48)} (${e.elapsedMs}ms)`,
+    (e) => `[${e.verdict}] ${e.strategy} · ${e.query.slice(0, 44)} (${e.elapsedMs}ms)`,
     currentLang === 'fa' ? 'هنوز تجربه‌ای ثبت نشده.' : 'No recorded experiences yet.'
   );
 }
@@ -210,7 +250,7 @@ async function renderExperiences() {
 async function executeQuery(query) {
   const runBtn = el('btn-run');
   runBtn.disabled = true;
-  el('verdict-banner').textContent = 'running in worker...';
+  el('verdict-banner').textContent = currentLang === 'fa' ? 'در حال اجرا در Worker ایزوله...' : 'running in worker...';
   try {
     const res = await orchestrator.runInWorker(query, {
       lang: currentLang,
@@ -236,26 +276,47 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('resize', updateDeviceMode);
   applyLang('fa');
 
-  await orchestrator.init({ hydrateCorpora: true, hydrateMemoryStats: true });
-  const hasNlc = Boolean(window.YCCA_NLC);
-  el('meta-nlc').textContent = `NLC cortex: ${hasNlc ? 'window.YCCA_NLC' : 'deterministic fallback'}`;
+  await orchestrator.init({ hydrateCorpora: true, hydrateMemoryStats: true, autoProbeNlc: true });
   renderModuleRail();
-  await renderExperiences();
+  await renderExperiencesAndTelemetry();
 
   el('btn-lang').addEventListener('click', () => {
     applyLang(currentLang === 'fa' ? 'en' : 'fa');
   });
 
+  el('btn-connect-nlc').addEventListener('click', async () => {
+    el('btn-connect-nlc').disabled = true;
+    try {
+      await orchestrator.connectNlc({ fallbackInitPreset: 'small' });
+      renderNlcHeader();
+      renderModuleRail();
+    } finally {
+      el('btn-connect-nlc').disabled = false;
+    }
+  });
+
   el('btn-run').addEventListener('click', () => {
     void executeQuery(el('query-input').value);
   });
+  el('btn-sample-run').addEventListener('click', () => {
+    const sample = 'رابطهٔ اثبات ریاضی و حقیقت چیست؟';
+    el('query-input').value = sample;
+    void executeQuery(sample);
+  });
   el('query-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') void executeQuery(el('query-input').value);
+    if (e.key === 'Enter' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+      e.preventDefault();
+      void executeQuery(el('query-input').value);
+    }
   });
 
   el('btn-sample-math').addEventListener('click', () => {
     el('query-input').value = '2x+3=7';
     void executeQuery('2x+3=7');
+  });
+  el('btn-sample-phys').addEventListener('click', () => {
+    el('query-input').value = 'محاسبه نیرو برای m=5 و a=3';
+    void executeQuery('محاسبه نیرو برای m=5 و a=3');
   });
   el('btn-sample-tr').addEventListener('click', () => {
     el('query-input').value = 'Hello friend';
@@ -264,6 +325,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   el('btn-sample-ambig').addEventListener('click', () => {
     el('query-input').value = 'این چیست؟';
     void executeQuery('این چیست؟');
+  });
+
+  el('btn-export-md').addEventListener('click', async () => {
+    const md = await orchestrator.memory.generateCognitiveBenchmarkMarkdown({
+      nlcStatus: orchestrator.getNlcStatus(),
+      corpusStats: orchestrator.getCorpusStats(),
+      moduleStats: orchestrator.registry.getStats(),
+    });
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ycca-cognitive-report-${Date.now()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   });
 
   el('local-module-file').addEventListener('change', async (ev) => {
@@ -279,6 +355,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  el('local-corpus-file').addEventListener('change', async (ev) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = await orchestrator.ingestLocalCorpusText(text, file.name);
+      el('corpus-status').textContent =
+        `Added ${res.added} chunks (blocked eval leakage: ${res.skippedEvalLeakage}) · total=${res.totalChunks}`;
+      renderNlcHeader();
+    } catch (err) {
+      el('corpus-status').textContent = `Corpus error: ${String(err?.message || err)}`;
+    }
+  });
+
   document.querySelectorAll('.mobile-tabs button').forEach((btn) => {
     btn.addEventListener('click', () => {
       const v = btn.dataset.view;
@@ -288,4 +378,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       el('view-gutter').classList.toggle('mobile-active', v === 'gutter');
     });
   });
+
+  // Auto-run initial sample query on load so workspace is immediately populated (Stage 16)
+  void executeQuery(el('query-input').value);
 });

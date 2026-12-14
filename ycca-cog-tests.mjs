@@ -1,9 +1,13 @@
 /**
- * Stage 10: Comprehensive Acceptance & Regression Tests for YCCA Cognitive Architecture.
- * Runnable in Node.js (`node ycca-cog-tests.mjs`), `run-tests.mjs`, and Browser (`nlc-tests.js`).
+ * Stage 10 & Stage 17: Comprehensive Acceptance & Regression Tests for YCCA Cognitive Architecture.
+ * Runnable in Node.js (`node ycca-cog-tests.mjs`), `run-tests.mjs`, and Browser (`tests.html`).
  */
 
+import { NLCCortexAdapter } from './nlc-cog-adapter.js';
 import { CognitiveOrchestrator } from './ycca-cog-core.js';
+import { LocalKnowledgeIndex, parseLocalCorpusText } from './ycca-cog-rag.js';
+import { NLCHybridModel } from './nlc-model.js';
+import { retrieveTools } from './ycca-apca-router.js';
 
 export async function runCognitiveArchitectureTests(onProgress = null) {
   const results = [];
@@ -27,7 +31,7 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
   }
 
   const orchestrator = new CognitiveOrchestrator();
-  await orchestrator.init({ hydrateCorpora: false, hydrateMemoryStats: false });
+  await orchestrator.init({ hydrateCorpora: false, hydrateMemoryStats: false, autoProbeNlc: false });
   await orchestrator.memory.clearMemoryForTests();
 
   await test('C1. Math & Logic: 2+3×4=14, 2x+3=7 => x=2, Socratic syllogism', async () => {
@@ -44,11 +48,19 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
     assert(syl.workspace.claims.some((c) => c.text.includes('بله')), 'Socratic syllogism did not conclude بله');
   });
 
-  await test('C2. Local Translation (Nader Adapter): "Hello friend" => "سلام دوست" with full coverage', async () => {
+  await test('C2. Nader Translation: exact, fuzzy (Levenshtein<=2), and glossary preservation', async () => {
     const tr = await orchestrator.run('ترجمه کن: Hello friend', { useWorker: false });
     assert(tr.supervisor.verdict === 'accept', `Translation verdict=${tr.supervisor.verdict}`);
     assert(tr.workspace.claims.some((c) => c.text.includes('سلام دوست')), 'Translation missing سلام دوست');
-    assert(tr.workspace.claims.some((c) => c.text.includes('100%')), 'Expected 100% lexicon coverage');
+
+    const fuzzy = await orchestrator.registry.capabilities.invoke('lang.nader_fuzzy_match', { term: 'frend' });
+    assert(fuzzy.match?.translation === 'دوست' && fuzzy.distance <= 2, 'Fuzzy lookup failed for frend');
+
+    const gloss = await orchestrator.registry.capabilities.invoke('lang.nader_translate_local', {
+      text: 'Hello YCCA_Token',
+      glossary: { YCCA_Token: 'YCCA_Token' },
+    });
+    assert(gloss.translation.includes('YCCA_Token') && gloss.coverage === 1, 'Glossary enforcement failed');
   });
 
   await test('C3. Philosophy Analysis: proof/truth yields >= 3 framework-tagged claims', async () => {
@@ -59,21 +71,31 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
     assert(res.output.claims.every((c) => c.text.includes('تحلیل چارچوبی')), 'Missing تحلیل چارچوبی tag');
   });
 
-  await test('C4. Knowledge RAG: retrieves >= 1 relevant cited document', async () => {
+  await test('C4. Knowledge RAG: cited retrieval, anti-leakage guard & low-evidence abstention', async () => {
     const res = await orchestrator.registry.invoke('knowledge.rag', {
       query: 'رابطه اثبات ریاضی و حقیقت',
     });
     assert(res.ok && res.output.claims.length >= 1, 'RAG returned no claims');
     assert(res.output.evidence.length >= 1 && res.output.evidence[0].source, 'RAG missing mandatory citation');
+
+    const parsed = parseLocalCorpusText(
+      'split,text\ntrain,Alpha train fact\nval,Secret validation leak\ntest,Secret test leak\nood,Secret ood leak',
+      'split-guard.csv',
+      { antiLeakage: true }
+    );
+    assert(parsed.chunks.length === 1 && parsed.skippedEvalLeakage === 3, 'Anti-leakage did not block val/test/ood');
+
+    const emptyRag = await orchestrator.registry.invoke('knowledge.rag', { query: 'zzxxqqppkkmmnn' });
+    assert(emptyRag.ok && emptyRag.output.claims.length === 0, 'RAG fabricated hits on unrelated gibberish');
   });
 
-  await test('C5. End-to-End Integration: proof & truth -> >=2 modules, >=4 claims, verdict != abstain', async () => {
+  await test('C5. End-to-End Multi-Module Collaboration: proof/truth -> >=3 active modules & structured synthesis', async () => {
     const res = await orchestrator.run('رابطهٔ اثبات ریاضی و حقیقت چیست؟', { useWorker: false });
     const activeMods = new Set(res.workspace.claims.map((c) => c.module));
-    assert(activeMods.size >= 2, `Expected >=2 active modules, got ${activeMods.size}`);
-    assert(res.workspace.claims.length >= 4, `Expected >=4 claims, got ${res.workspace.claims.length}`);
+    assert(activeMods.size >= 3, `Expected >=3 active modules (philosophy, rag, math), got ${activeMods.size}: ${Array.from(activeMods).join(',')}`);
+    assert(res.workspace.claims.length >= 5, `Expected >=5 claims, got ${res.workspace.claims.length}`);
     assert(res.supervisor.verdict !== 'abstain', `Unexpected abstain verdict: ${res.supervisor.reasons.join('; ')}`);
-    assert(res.answer && res.answer.trim().length > 20, 'Answer unexpectedly empty');
+    assert(res.answer.includes('[تحلیل چارچوبی]') && res.answer.includes('[یافته‌های قطعی و مستند]'), 'Synthesis missing structured separation');
   });
 
   await test('C6. Conflict Detection & Supervisor independent_verification routing', async () => {
@@ -96,9 +118,12 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
     assert(sup.verdict === 'independent_verification', `Expected independent_verification, got ${sup.verdict}`);
   });
 
-  await test('C7. Registry (register/search/unregister) & 30-60 Composite Capabilities', async () => {
+  await test('C7. Registry (register/search/unregister) + Tool RAG Zero-Leakage Prior Fix + 36 Capabilities', async () => {
     const capCount = orchestrator.registry.capabilities.count();
     assert(capCount >= 30 && capCount <= 60, `Composite capabilities count=${capCount} outside [30,60]`);
+
+    const unrelated = retrieveTools(orchestrator.registry, 'qqqzzzxxx', []);
+    assert(unrelated.every((s) => s.score === 0), 'Unrelated query received non-zero prior bonus in retrieveTools');
 
     orchestrator.registry.register(
       {
@@ -129,11 +154,18 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
     assert(removed === true && !orchestrator.registry.get('custom.probe'), 'Registry unregister failed');
   });
 
-  await test('C8. Memory Persistence & Error Recovery / Fallback', async () => {
-    const exps = await orchestrator.memory.listExperiences(20);
-    assert(exps.length >= 3, `Expected >=3 saved experiences, got ${exps.length}`);
+  await test('C8. Memory Persistence, ECE/Brier Telemetry, Markdown Report & Fallback Recovery', async () => {
+    const telemetry = await orchestrator.memory.getTelemetrySummary();
+    assert(telemetry.totalExperiences >= 3, `Expected >=3 saved experiences, got ${telemetry.totalExperiences}`);
+    assert(Number.isFinite(telemetry.ece) && Number.isFinite(telemetry.brier), 'Invalid ECE/Brier telemetry');
 
-    // Register faulty module with fallback to knowledge.rag
+    const md = await orchestrator.memory.generateCognitiveBenchmarkMarkdown({
+      nlcStatus: orchestrator.getNlcStatus(),
+      corpusStats: orchestrator.getCorpusStats(),
+      moduleStats: orchestrator.registry.getStats(),
+    });
+    assert(md.includes('Expected Calibration Error (ECE)') && md.includes('Brier Score'), 'Markdown benchmark missing calibration table');
+
     orchestrator.registry.register(
       {
         id: 'faulty.temp',
@@ -162,7 +194,7 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
     assert(fbRes.output.claims.length >= 1, 'Fallback produced no claims');
   });
 
-  await test('C9. Metacognition: ambiguous / low-evidence query => clarification or abstain', async () => {
+  await test('C9. Metacognition: ambiguous / OOD query => clarification or abstain', async () => {
     const ambig = await orchestrator.run('این چیست؟', { useWorker: false });
     assert(
       ambig.supervisor.verdict === 'clarification' || ambig.supervisor.verdict === 'abstain',
@@ -181,6 +213,34 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
     assert(wRes.ok === true && wRes.supervisor.verdict === 'accept', 'runInWorker path failed');
   });
 
+  await test('C11. 3 New Domain Modules: science.physics, astronomy.aerospace, engineering.coding', async () => {
+    const phys = await orchestrator.run('محاسبه نیرو برای m=5 و a=3', { useWorker: false });
+    assert(phys.supervisor.verdict === 'accept' && phys.workspace.claims.some((c) => c.text.includes('15')), 'science.physics failed F=ma');
+
+    const astro = await orchestrator.run('سرعت گریز زمین چقدر است؟', { useWorker: false });
+    assert(astro.workspace.claims.some((c) => c.module === 'astronomy.aerospace' && c.text.includes('11.186')), 'astronomy.aerospace failed escape velocity');
+
+    const code = await orchestrator.run('تبدیل 255 به باینری و هگز', { useWorker: false });
+    assert(code.supervisor.verdict === 'accept' && code.workspace.claims.some((c) => c.text.includes('0xFF') || c.text.includes('11111111')), 'engineering.coding failed base conversion');
+  });
+
+  await test('C12. NLC 50M Cortex Adapter: attach, embed, classifyUncertainty, reason & window.YCCA_NLC', async () => {
+    const model = new NLCHybridModel('small');
+    const adapter = new NLCCortexAdapter();
+    const st = adapter.attachModel(model, { id: 'test-ckpt', name: 'nlc-small-test' });
+    assert(st.loaded === true && st.mode === 'loaded', 'NLC adapter failed to attach');
+    assert(Array.isArray(adapter.embed('proof and truth')), 'NLC embed did not return vector');
+    assert(adapter.classifyUncertainty('2+3=5') !== null, 'NLC classifyUncertainty returned null');
+    assert(adapter.reason('all humans are mortal') !== null, 'NLC reason returned null');
+    assert(typeof globalThis.YCCA_NLC?.analyze === 'function', 'window.YCCA_NLC not published');
+
+    const idx = new LocalKnowledgeIndex();
+    idx.setNlcAdapter(adapter);
+    idx.addDocuments([{ id: 't1', source: 'local#1', title: 'Test', text: 'Proof and truth in formal logic', split: 'train' }]);
+    const ragOut = idx.search('proof truth');
+    assert(ragOut.hits.length === 1 && idx.getStats().hybridNlcActive === true, 'Hybrid RAG + NLC failed');
+  });
+
   const passedCount = results.filter((r) => r.passed).length;
   return {
     total: results.length,
@@ -191,7 +251,6 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
   };
 }
 
-// Run standalone when invoked directly via `node ycca-cog-tests.mjs`
 const isDirectRun =
   typeof process !== 'undefined' &&
   process.argv?.[1] &&

@@ -174,9 +174,11 @@ export class CognitiveWorkspace {
   }
 
   /**
-   * Build deterministic grounded synthesis referencing claims and evidence.
+   * Build structured grounded bilingual synthesis separating deterministic/measured findings
+   * from framework analysis ([تحلیل چارچوبی]), referencing claims & evidence, with optional
+   * faithful NLC rewrite when trained.
    */
-  synthesize(verdictResult, { lang = 'fa' } = {}) {
+  synthesize(verdictResult, { lang = 'fa', nlcAdapter = null } = {}) {
     const verdict = verdictResult?.verdict || 'abstain';
 
     if (verdict === 'abstain') {
@@ -195,16 +197,35 @@ export class CognitiveWorkspace {
     if (verdict === 'independent_verification') {
       lines.push(
         lang === 'en'
-          ? 'Verification Warning: Conflicting claims detected; independent verification is required:'
-          : 'هشدار اعتبارسنجی: میان یافته‌های ماژول‌ها تعارض دیده شد و بررسی مستقل لازم است:'
+          ? 'Verification Warning: Multi-source cross-check or conflict inspection active:'
+          : 'پایش اعتبارسنجی: تحلیل چندماژولی و بررسی تعارض فعال است:'
       );
     }
 
     const sortedClaims = [...this.claims].sort((a, b) => b.confidence - a.confidence);
-    for (const cl of sortedClaims) {
-      const evRefs = cl.evidence?.length ? ` [${cl.evidence.join(', ')}]` : '';
-      const text = lang === 'en' && cl.textEn ? cl.textEn : cl.text;
-      lines.push(`• (${cl.module} · ${Math.round(cl.confidence * 100)}%) ${text}${evRefs}`);
+    const deterministicClaims = sortedClaims.filter(
+      (c) => !c.text.includes('تحلیل چارچوبی') && !(c.textEn || '').includes('Framework Analysis')
+    );
+    const frameworkClaims = sortedClaims.filter(
+      (c) => c.text.includes('تحلیل چارچوبی') || (c.textEn || '').includes('Framework Analysis')
+    );
+
+    if (deterministicClaims.length > 0) {
+      lines.push(lang === 'en' ? '[Measured / Grounded Findings]' : '[یافته‌های قطعی و مستند]');
+      for (const cl of deterministicClaims) {
+        const evRefs = cl.evidence?.length ? ` [ev: ${cl.evidence.join(', ')}]` : '';
+        const text = lang === 'en' && cl.textEn ? cl.textEn : cl.text;
+        lines.push(`• (${cl.module} · ${Math.round(cl.confidence * 100)}%) ${text}${evRefs}`);
+      }
+    }
+
+    if (frameworkClaims.length > 0) {
+      lines.push(lang === 'en' ? '[Framework Analysis]' : '[تحلیل چارچوبی]');
+      for (const cl of frameworkClaims) {
+        const evRefs = cl.evidence?.length ? ` [ev: ${cl.evidence.join(', ')}]` : '';
+        const text = lang === 'en' && cl.textEn ? cl.textEn : cl.text;
+        lines.push(`• (${cl.module} · ${Math.round(cl.confidence * 100)}%) ${text}${evRefs}`);
+      }
     }
 
     if (this.conflicts.length > 0) {
@@ -215,7 +236,12 @@ export class CognitiveWorkspace {
       );
     }
 
-    return lines.join('\n');
+    const baseText = lines.join('\n');
+    if (nlcAdapter && typeof nlcAdapter.faithfulRewrite === 'function' && verdict === 'accept') {
+      const rw = nlcAdapter.faithfulRewrite(baseText, sortedClaims, { lang });
+      return rw.text;
+    }
+    return baseText;
   }
 
   toJSON() {

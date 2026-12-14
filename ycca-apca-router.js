@@ -76,10 +76,12 @@ export function detectQueryDomains(query) {
   const q = normalizeQuery(query);
   const domains = new Set();
 
+  const isPhysicsAssign = /(?:m|جرم|v|سرعت|a|شتاب)\s*[=:]\s*\d+/i.test(q);
   if (
-    /(\d\s*[+\-*/^=×÷]\s*\d|[a-zA-Z]\s*[+\-*/^=]|[=×÷])/.test(q) ||
+    /(\d\s*[+\-*/^=×÷]\s*\d|\d+\s*[a-zA-Z]\s*[+\-]|=\s*\d+.*[+\-]|×|÷)/.test(q) ||
+    (!isPhysicsAssign && /[a-zA-Z]\s*[+\-*/^]/.test(q)) ||
     /\b(solve|equation|calculate|math|syllogism|logic|all|every|some|no|if\s+.+\s+then)\b/i.test(q) ||
-    /(معادله|محاسبه|جمع|ضرب|تقسیم|تفریق|منطق|قیاس|هر\s+\S+\s+یک|هیچ\s+\S+\s+یک|بعضی\s+\S+|اگر\s+.+\s+آنگاه|فانی|استدلال)/u.test(q)
+    /(معادله|جمع|ضرب|تقسیم|تفریق|منطق|قیاس|هر\s+\S+\s+یک|هیچ\s+\S+\s+یک|بعضی\s+\S+|اگر\s+.+\s+آنگاه|فانی|استدلال)/u.test(q)
   ) {
     domains.add('math');
     domains.add('logic');
@@ -99,6 +101,33 @@ export function detectQueryDomains(query) {
   ) {
     domains.add('philosophy');
     domains.add('epistemology');
+  }
+
+  if (
+    /\b(physics|newton|kinetic|momentum|km\/h)\b/i.test(q) ||
+    /(?:m|جرم)\s*[=:]?\s*\d+.*(?:a|شتاب|v|سرعت)\s*[=:]?\s*\d+/i.test(q) ||
+    /(فیزیک|نیوتن|نیرو|شتاب|انرژی جنبشی|کیلومتر بر ساعت)/u.test(q)
+  ) {
+    domains.add('physics');
+    domains.add('mechanics');
+  }
+
+  if (
+    /\b(astronomy|aerospace|escape velocity|orbit|planet)\b/i.test(q) ||
+    /\d+(?:\.\d+)?\s*(?:au|واحد\s*نجومی)/iu.test(q) ||
+    /(نجوم|فضا|سرعت گریز|سیاره|مدار|کهکشان|خورشید)/u.test(q)
+  ) {
+    domains.add('astronomy');
+    domains.add('aerospace');
+  }
+
+  if (
+    /\b(binary search|big-o|quicksort|mergesort|hash table|binary|hex|json)\b/i.test(q) ||
+    /0x[0-9a-f]+/i.test(q) ||
+    /(جستجوی دودویی|پیچیدگی زمانی|باینری|دودویی|هگز|الگوریتم)/u.test(q)
+  ) {
+    domains.add('coding');
+    domains.add('engineering');
   }
 
   if (
@@ -149,6 +178,12 @@ export function retrieveTools(registry, query, domains = [], options = {}) {
   let qVec = null;
   if (options.nlcOutput?.vector) {
     qVec = options.nlcOutput.vector;
+  } else if (options.nlcModel && typeof options.nlcModel.embed === 'function') {
+    try {
+      qVec = options.nlcModel.embed(query);
+    } catch {
+      qVec = null;
+    }
   } else if (options.nlcModel && typeof options.nlcModel.infer === 'function') {
     try {
       qVec = options.nlcModel.infer(query, false, { generate: false })?.vector || null;
@@ -178,21 +213,28 @@ export function retrieveTools(registry, query, domains = [], options = {}) {
 
     // Optional NLC semantic similarity if model available
     let semScore = 0;
-    if (qVec && options.nlcModel && typeof options.nlcModel.infer === 'function') {
+    if (qVec && options.nlcModel) {
       try {
-        const mVec = options.nlcModel.infer(`${d.manifest.id} ${d.manifest.description}`, false, { generate: false })?.vector;
+        const desc = `${d.manifest.id} ${d.manifest.description}`;
+        const mVec =
+          typeof options.nlcModel.embed === 'function'
+            ? options.nlcModel.embed(desc)
+            : typeof options.nlcModel.infer === 'function'
+              ? options.nlcModel.infer(desc, false, { generate: false })?.vector
+              : null;
         if (mVec) semScore = Math.max(0, cosineSim(qVec, mVec)) * 1.2;
       } catch {
         semScore = 0;
       }
     }
 
-    // Historical reliability prior from module stats
+    // Stage 16 fix: apply prior & determinism bonus ONLY when base lexical/domain/semantic signal > 0
+    const baseRelevance = bm25 + domainScore + semScore;
     const st = stats[d.manifest.id];
-    const prior = st && st.calls > 0 ? (st.successes / st.calls) * 0.4 : 0.2;
-    const detBonus = d.manifest.deterministic ? 0.15 : 0;
+    const prior = baseRelevance > 0 && st && st.calls > 0 ? (st.successes / st.calls) * 0.4 : 0;
+    const detBonus = baseRelevance > 0 && d.manifest.deterministic ? 0.15 : 0;
 
-    const totalScore = Number((bm25 + domainScore + semScore + prior + detBonus).toFixed(4));
+    const totalScore = baseRelevance > 0 ? Number((baseRelevance + prior + detBonus).toFixed(4)) : 0;
     return {
       moduleId: d.manifest.id,
       manifest: d.manifest,
@@ -335,6 +377,9 @@ export class APCARouter {
       (typeof globalThis !== 'undefined' && globalThis.YCCA_NLC ? globalThis.YCCA_NLC : null);
     if (!provider) return { model: null, output: null };
     try {
+      if (typeof provider.analyze === 'function') {
+        return { model: provider, output: provider.analyze(query, { generate: false }) };
+      }
       if (typeof provider.infer === 'function') {
         return { model: provider, output: provider.infer(query, false, { generate: false }) };
       }
@@ -445,13 +490,21 @@ export class APCARouter {
       if (domains.includes('math') || domains.includes('logic')) {
         pushIfRegistered('math.logic', 'math.solve_or_prove', 'g1');
       }
+      if (domains.includes('physics') || domains.includes('mechanics')) {
+        pushIfRegistered('science.physics', 'math.compute_expression', 'g1');
+      }
+      if (domains.includes('astronomy') || domains.includes('aerospace')) {
+        pushIfRegistered('astronomy.aerospace', 'math.compute_expression', 'g1');
+      }
+      if (domains.includes('coding') || domains.includes('engineering')) {
+        pushIfRegistered('engineering.coding', 'logic.check_consistency', 'g1');
+      }
       if (domains.includes('translation') || domains.includes('language')) {
         pushIfRegistered('language.translation', 'lang.nader_translate_local', 'g1');
       }
       if (domains.includes('philosophy') || domains.includes('epistemology')) {
         pushIfRegistered('philosophy.analysis', 'phil.traverse_concept_graph', 'g1');
         pushIfRegistered('knowledge.rag', 'rag.bm25_retrieve', 'g1');
-        // Proof/truth queries also benefit from formal math/logic grounding
         if (/(اثبات|برهان|proof|logic|منطق)/iu.test(q)) {
           pushIfRegistered('math.logic', 'logic.extract_proof_steps', 'g1');
         }
@@ -460,11 +513,10 @@ export class APCARouter {
         pushIfRegistered('knowledge.rag', 'rag.bm25_retrieve', 'g1');
       }
 
-      // Include any top custom/installed modules from Tool RAG shortlist
       for (const item of shortlist) {
         if (steps.length >= maxSteps) break;
         if (!shortlistIds.has(item.moduleId)) continue;
-        if (item.score >= 1.2 && !steps.some((s) => s.moduleId === item.moduleId)) {
+        if (item.score >= 1.5 && !steps.some((s) => s.moduleId === item.moduleId)) {
           pushIfRegistered(item.moduleId, item.manifest.capabilities[0], 'g2');
         }
       }

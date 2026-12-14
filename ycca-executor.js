@@ -68,10 +68,12 @@ export class PlanExecutor {
               allowSideEffects: Boolean(allowSideEffects || step.sideEffectApproval),
               workspace,
               capability: step.capability,
+              nlcAdapter: options.nlcAdapter || null,
             });
             if (result.ok) break;
           }
 
+          const claimsProduced = result.output?.claims?.length || 0;
           workspace.addTrace({
             stepId: step.stepId,
             moduleId: step.moduleId,
@@ -82,10 +84,12 @@ export class PlanExecutor {
             fallbackModuleId: result.fallbackModuleId || null,
             ms: result.ms,
             error: result.error || result.primaryError || null,
-            claimsProduced: result.output?.claims?.length || 0,
+            claimsProduced,
+            effective: claimsProduced > 0,
+            meta: result.output?.meta || {},
           });
 
-          if (result.ok) {
+          if (result.ok && claimsProduced > 0) {
             workspace.addModuleResult(step.moduleId, result.output);
           }
 
@@ -95,6 +99,7 @@ export class PlanExecutor {
               moduleId: step.moduleId,
               stepId: step.stepId,
               ms: result.ms,
+              claimsProduced,
               error: result.error || null,
             });
           }
@@ -108,7 +113,7 @@ export class PlanExecutor {
 }
 
 /**
- * Stage 6: Hybrid Metacognitive Supervisor
+ * Stage 6 & 14: Hybrid Metacognitive Supervisor
  * Combines:
  * - Symbolic rules (conflict detection, evidence coverage, mandatory RAG citations)
  * - NLC uncertainty calibration (epistemicScore, normalizedEntropy)
@@ -124,13 +129,11 @@ export class MetacognitiveSupervisor {
     const nlc = plan?.nlcCalibration || null;
     const strategy = plan?.strategy || 'knowledge_retrieval';
 
-    // 1. Symbolic conflict detection on Blackboard
     const conflicts = workspace.detectConflicts(nlc);
     if (conflicts.length > 0) {
       reasons.push(`Detected ${conflicts.length} contradiction(s) across claims.`);
     }
 
-    // 2. Check evidence coverage & citation sufficiency
     const claims = workspace.claims || [];
     const evidence = workspace.evidence || [];
     const claimsWithEvidence = claims.filter((c) => Array.isArray(c.evidence) && c.evidence.length > 0);
@@ -140,20 +143,17 @@ export class MetacognitiveSupervisor {
       warnings.push(`Low evidence coverage (${Math.round(evidenceCoverage * 100)}%).`);
     }
 
-    // Mandatory citation check when RAG was invoked
-    const ragUsed = workspace.toolTraces.some((t) => t.moduleId === 'knowledge.rag' && t.status !== 'error');
+    const ragTrace = workspace.toolTraces.find((t) => t.moduleId === 'knowledge.rag' && t.status !== 'error');
     const hasRagCitation = evidence.some((e) => e.module === 'knowledge.rag' && e.source);
-    if (ragUsed && !hasRagCitation && claims.length === 0) {
+    if (ragTrace && !hasRagCitation && claims.length === 0) {
       warnings.push('RAG returned no cited documents above relevance threshold.');
     }
 
-    // 3. Budget audit
     const budgetExhausted = workspace.toolTraces.some((t) => t.status === 'budget_exhausted');
     if (budgetExhausted) {
       warnings.push('Execution hit latency/step budget ceiling.');
     }
 
-    // 4. Side-effect violation check
     const sideEffectBlocked = workspace.toolTraces.some((t) =>
       String(t.error || '').includes('allowSideEffects')
     );
@@ -161,7 +161,6 @@ export class MetacognitiveSupervisor {
       warnings.push('One or more side-effecting steps blocked pending user confirmation.');
     }
 
-    // 5. NLC uncertainty calibration + claim confidence aggregation
     const meanClaimConf =
       claims.length > 0
         ? claims.reduce((s, c) => s + clamp01(c.confidence), 0) / claims.length
@@ -171,14 +170,14 @@ export class MetacognitiveSupervisor {
 
     let calibratedConfidence =
       typeof nlcConf === 'number' && claims.length > 0
-        ? clamp01(0.75 * meanClaimConf + 0.25 * nlcConf)
+        ? clamp01(0.78 * meanClaimConf + 0.22 * nlcConf)
         : clamp01(meanClaimConf);
 
     if (conflicts.length > 0) calibratedConfidence = Math.min(calibratedConfidence, 0.45);
     if (evidenceCoverage < 0.5 && claims.length > 0) calibratedConfidence *= 0.7;
 
-    // 6. Verdict decision tree
     let verdict = 'accept';
+    const effectiveModules = Array.from(new Set(claims.map((c) => c.module)));
 
     if (strategy === 'clarification') {
       verdict = 'clarification';
@@ -205,7 +204,7 @@ export class MetacognitiveSupervisor {
     } else {
       verdict = 'accept';
       reasons.push(
-        `Verified ${claims.length} claim(s) backed by ${evidence.length} evidence item(s) across ${new Set(claims.map((c) => c.module)).size} module(s).`
+        `Verified ${claims.length} claim(s) backed by ${evidence.length} evidence item(s) across ${effectiveModules.length} effective module(s).`
       );
     }
 
@@ -215,6 +214,8 @@ export class MetacognitiveSupervisor {
       evidenceCoverage: Number(evidenceCoverage.toFixed(4)),
       epistemicScore: Number(clamp01(epistemicScore).toFixed(4)),
       conflictCount: conflicts.length,
+      effectiveModules,
+      ragStats: ragTrace?.meta || null,
       reasons,
       warnings,
       auditTrail: {

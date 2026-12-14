@@ -1,5 +1,5 @@
 /* Yazdi-YCCA-APCA-Lab Offline Service Worker (6db00be0a9bf) */
-const CACHE_NAME = "yazdi-hybrid-flat-v7";
+const CACHE_NAME = "yazdi-hybrid-flat-v8";
 const PRECACHE_URLS = [
   "./",
   "./CHANGELOG.md",
@@ -69,6 +69,8 @@ const PRECACHE_URLS = [
   "./ycca-modules.js",
   "./ycca-cog-core.js",
   "./ycca-cog-worker.js",
+  "./nlc-cog-adapter.js",
+  "./ycca-cog-rag.js",
   "./ycca-cog-tests.mjs",
   "./ADD_MODULE.md"
 ];
