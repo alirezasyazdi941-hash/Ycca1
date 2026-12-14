@@ -1,0 +1,2329 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مترجم نادر · Obsidian Ice · IndexedDB</title>
+  <meta name="color-scheme" content="dark" />
+  <style>
+    @font-face {
+      font-family: "Rare Nastaliq";
+      src: local("IranNastaliq"), local("Iran Nastaliq"), local("Noto Nastaliq Urdu"), local("Urdu Typesetting");
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Rare Kufi";
+      src: local("Noto Kufi Arabic"), local("KufiStandardGK"), local("Cairo"), local("Amiri"), local("Scheherazade New");
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Rare Vazir";
+      src: local("Vazirmatn"), local("Vazir"), local("IRANSans"), local("IRANYekan");
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #05070b;
+      --ink: #e9f8ff;
+      --muted: #7fa6b8;
+      --dim: rgba(127, 166, 184, 0.45);
+      --line: rgba(143, 232, 255, 0.18);
+      --dash: rgba(143, 232, 255, 0.30);
+      --dot: rgba(207, 246, 255, 0.45);
+      --accent: #8fe8ff;
+      --ice: #dff8ff;
+      --danger: #ff9aa9;
+      --success: #9ff2c8;
+
+      --font-vazir: "Rare Vazir", "Vazirmatn", "Vazir", "IRANSans", Tahoma, "Segoe UI", sans-serif;
+      --font-nastaliq: "Rare Nastaliq", "Noto Nastaliq Urdu", "Urdu Typesetting", "Traditional Arabic", serif;
+      --font-kufic: "Rare Kufi", "Noto Kufi Arabic", "Cairo", "Amiri", "Scheherazade New", serif;
+      --font-minimal: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-vazir);
+      line-height: 1.9;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 15% 0%, rgba(143, 232, 255, 0.06), transparent 35%),
+        radial-gradient(circle at 85% 10%, rgba(223, 248, 255, 0.04), transparent 30%);
+      opacity: 0.55;
+      z-index: -1;
+    }
+
+    .wrap {
+      width: min(1050px, calc(100% - 28px));
+      margin: 0 auto;
+      padding: 24px 0 80px;
+    }
+
+    .topbar,
+    .controls,
+    .toolbar,
+    .meta,
+    .equiv,
+    .dictRow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 16px;
+    }
+
+    .topbar {
+      padding-bottom: 12px;
+      border-bottom: 1px dashed var(--line);
+    }
+
+    .logo {
+      width: 30px;
+      height: 30px;
+      color: var(--accent);
+      flex: none;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.02rem;
+      font-weight: 500;
+      color: var(--ice);
+    }
+
+    .sub {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 0.78rem;
+      line-height: 1.7;
+    }
+
+    .spacer { margin-inline-start: auto; }
+
+    .field {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+      font-size: 0.84rem;
+      white-space: nowrap;
+    }
+
+    select,
+    input[type="text"] {
+      appearance: none;
+      background: transparent;
+      color: var(--ink);
+      border: 0;
+      border-bottom: 1px dotted var(--line);
+      font: inherit;
+      font-size: 0.88rem;
+      padding: 5px 2px 6px;
+      min-width: 92px;
+      outline: none;
+      transition: 0.16s ease;
+    }
+
+    input[type="text"] { min-width: 180px; }
+
+    select:hover, select:focus,
+    input[type="text"]:hover, input[type="text"]:focus {
+      border-bottom-color: var(--accent);
+      color: var(--accent);
+    }
+
+    select option {
+      background: #070b12;
+      color: var(--ink);
+    }
+
+    .btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 0.88rem;
+      padding: 6px 2px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border-bottom: 1px dotted transparent;
+      transition: 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover, .btn:focus-visible {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      outline: none;
+    }
+
+    .btn.primary { color: var(--accent); border-bottom-color: var(--line); }
+    .btn.danger:hover { color: var(--danger); border-bottom-color: var(--danger); }
+    .btn.icon-only { padding: 6px; }
+
+    .i {
+      width: 16px;
+      height: 16px;
+      flex: none;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.45;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vertical-align: -2px;
+    }
+
+    .i.large { width: 30px; height: 30px; stroke-width: 1.15; }
+
+    .meta {
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 0.78rem;
+      padding: 8px 0;
+      border-bottom: 1px dotted var(--line);
+      min-height: 2.2em;
+    }
+
+    .status[data-loading="1"] { color: var(--accent); }
+    .status[data-loading="1"]::after {
+      content: " …";
+      animation: pulse 1.1s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.25; }
+      50% { opacity: 1; }
+    }
+
+    textarea {
+      width: 100%;
+      display: block;
+      background: transparent;
+      color: var(--ink);
+      border: 0;
+      border-bottom: 1px dashed var(--line);
+      padding: 14px 0 16px;
+      min-height: 160px;
+      resize: vertical;
+      font: inherit;
+      line-height: 2.05;
+      outline: none;
+      caret-color: var(--accent);
+    }
+
+    textarea:focus { border-bottom-color: var(--accent); }
+    textarea::placeholder { color: var(--dim); }
+
+    .dotline {
+      height: 2px;
+      margin: 14px 0;
+      background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.35px);
+      background-size: 10px 2px;
+      background-repeat: repeat-x;
+      background-position: center;
+      opacity: 0.55;
+    }
+
+    hr {
+      border: 0;
+      border-top: 1px dashed var(--line);
+      margin: 18px 0;
+    }
+
+    .output {
+      min-height: 160px;
+      padding: 14px 0 16px;
+      border-bottom: 1px dotted var(--line);
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 2.05;
+      color: var(--ink);
+      outline: none;
+    }
+
+    .output:focus-visible { border-bottom-color: var(--accent); }
+    .output:empty::before {
+      content: attr(data-placeholder);
+      color: var(--dim);
+    }
+
+    .equiv {
+      color: var(--muted);
+      font-size: 0.84rem;
+      min-height: 1.8em;
+      padding-top: 4px;
+    }
+
+    .equiv span {
+      position: relative;
+      padding-inline-start: 12px;
+    }
+
+    .equiv span::before {
+      content: "·";
+      position: absolute;
+      inset-inline-start: 0;
+      color: var(--dot);
+    }
+
+    .dict {
+      padding-top: 8px;
+    }
+
+    .dictRow {
+      align-items: end;
+    }
+
+    .dictRow label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 0.76rem;
+    }
+
+    .dictList {
+      margin-top: 8px;
+    }
+
+    .dictItem {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px dotted var(--line);
+      padding: 7px 0;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .dictItem span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dictEmpty {
+      color: var(--dim);
+      font-size: 0.82rem;
+      padding: 8px 0;
+      border-bottom: 1px dotted var(--line);
+    }
+
+    .history {
+      list-style: none;
+      margin: 8px 0 0;
+      padding: 0;
+    }
+
+    .history li {
+      border-bottom: 1px dotted var(--line);
+      padding: 8px 0;
+    }
+
+    .history button {
+      width: 100%;
+      justify-content: flex-start;
+      text-align: start;
+      gap: 8px;
+    }
+
+    .hist-main { min-width: 0; flex: 1; }
+
+    .hist-text {
+      display: block;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 0.88rem;
+    }
+
+    .hist-meta {
+      display: block;
+      color: var(--muted);
+      font-size: 0.72rem;
+      margin-top: 2px;
+    }
+
+    .footer-note {
+      margin-top: 22px;
+      padding-top: 12px;
+      border-top: 1px dotted var(--line);
+      color: var(--muted);
+      font-size: 0.76rem;
+      line-height: 1.9;
+    }
+
+    .toast {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 18px;
+      margin: auto;
+      width: max-content;
+      max-width: min(92vw, 620px);
+      padding-top: 9px;
+      border-top: 1px dashed var(--line);
+      color: var(--accent);
+      text-align: center;
+      font-size: 0.86rem;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: 0.22s ease;
+      z-index: 99;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.error { color: var(--danger); }
+    .toast.success { color: var(--success); }
+
+    .hidden { display: none !important; }
+
+    .visually-hidden {
+      position: absolute !important;
+      width: 1px; height: 1px;
+      padding: 0; margin: -1px;
+      overflow: hidden;
+      clip: rect(0,0,0,0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .font-nastaliq { font-family: var(--font-nastaliq) !important; line-height: 2.75 !important; }
+    .font-kufic { font-family: var(--font-kufic) !important; letter-spacing: 0.02em; line-height: 2.25 !important; }
+    .font-minimal { font-family: var(--font-minimal) !important; letter-spacing: 0; line-height: 1.85 !important; }
+    .font-vazir { font-family: var(--font-vazir) !important; line-height: 2.05 !important; }
+
+    @media (max-width: 760px) {
+      .wrap { width: min(100% - 22px, 1050px); }
+      select { min-width: 82px; font-size: 0.84rem; }
+      input[type="text"] { min-width: 140px; }
+      .btn { font-size: 0.84rem; }
+      textarea, .output { min-height: 140px; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-ice" viewBox="0 0 24 24">
+        <path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1" />
+        <path d="M12 5.5l1.6 1.6-1.6 1.6-1.6-1.6zM12 15.3l1.6 1.6-1.6 1.6-1.6-1.6zM5.5 12l1.6-1.6 1.6 1.6-1.6 1.6zM15.3 12l1.6-1.6 1.6 1.6-1.6 1.6z" />
+      </symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 8h12l-3-3M17 16H5l3 3" /></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18" /></symbol>
+      <symbol id="i-style" viewBox="0 0 24 24"><path d="M4 18l5-12 5 12M6 14h6M16 18h4M18 6v12" /></symbol>
+      <symbol id="i-font" viewBox="0 0 24 24"><path d="M6 18V8a2 2 0 012-2h2a3 3 0 010 6H6M15 18V6M13 18h4" /></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 010-8 5 5 0 019.6-1.6A3.5 3.5 0 0117 18z" /></symbol>
+      <symbol id="i-translate" viewBox="0 0 24 24"><path d="M4 6h9M8.5 4v2M6 6c0 4 3 7 7 8M11 10c-1 2-3 4-6 5M13 20l4-9 4 9M14.5 17h5" /></symbol>
+      <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9h3l4-4v14l-4-4H4zM15 9c1.5 1.5 1.5 4.5 0 6M18 6c3 3 3 9 0 12" /></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v10H9zM5 15V5h10" /></symbol>
+      <symbol id="i-clear" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
+      <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 4h6v3H9zM7 6H5v14h14V6h-2M9 11h6M9 15h4" /></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z" /></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10M8 11l4 4 4-4M5 19h14" /></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V10M8 13l4-4 4 4M5 5h14" /></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M6 7l1 13h10l1-13M10 11v5M14 11v5" /></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h6a3 3 0 013 3v13a2.5 2.5 0 00-2.5-2.5H5zM19 4h-3a3 3 0 00-3 3v13a2.5 2.5 0 012.5-2.5H19z" /></symbol>
+    </defs>
+  </svg>
+
+  <div class="wrap">
+    <header class="topbar">
+      <div class="logo" aria-hidden="true"><svg class="i large"><use href="#i-ice"></use></svg></div>
+      <div>
+        <h1>مترجم نادر</h1>
+        <p class="sub">Obsidian Ice · IndexedDB · دیکشنری داخلی · تک‌فایل</p>
+      </div>
+      <div class="spacer"></div>
+      <div class="field">
+        <svg class="i" aria-hidden="true"><use href="#i-globe"></use></svg>
+        <span>زبان‌ها</span>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="کنترل ترجمه">
+      <label class="field" for="sourceLang">
+        <span>مبدأ</span>
+        <select id="sourceLang"></select>
+      </label>
+
+      <button id="swapBtn" class="btn icon-only" type="button" aria-label="جابجایی زبان‌ها">
+        <svg class="i" aria-hidden="true"><use href="#i-swap"></use></svg>
+      </button>
+
+      <label class="field" for="targetLang">
+        <span>مقصد</span>
+        <select id="targetLang"></select>
+      </label>
+
+      <label class="field" for="styleSel">
+        <svg class="i" aria-hidden="true"><use href="#i-style"></use></svg>
+        <span>سبک</span>
+        <select id="styleSel"></select>
+      </label>
+
+      <label class="field" for="typeSel">
+        <svg class="i" aria-hidden="true"><use href="#i-font"></use></svg>
+        <span>تایپوگرافی</span>
+        <select id="typeSel"></select>
+      </label>
+
+      <label class="field" for="modeSel">
+        <svg class="i" aria-hidden="true"><use href="#i-cloud"></use></svg>
+        <span>حالت</span>
+        <select id="modeSel"></select>
+      </label>
+    </section>
+
+    <div class="meta">
+      <span id="counts">0 نویسه · 0 واژه</span>
+      <span id="status" class="status" aria-live="polite">آماده</span>
+    </div>
+
+    <label class="visually-hidden" for="sourceText">متن مبدأ</label>
+    <textarea id="sourceText" spellcheck="false" placeholder="متن، کلمه یا عبارتت را اینجا بنویس…"></textarea>
+
+    <div class="dotline" aria-hidden="true"></div>
+
+    <div class="toolbar">
+      <button id="translateBtn" class="btn primary" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-translate"></use></svg>
+        <span>ترجمه</span>
+      </button>
+      <button id="speakSourceBtn" class="btn" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-speaker"></use></svg>
+        <span>تلفظ</span>
+      </button>
+      <button id="pasteBtn" class="btn" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-paste"></use></svg>
+        <span>چسباندن</span>
+      </button>
+      <button id="clearBtn" class="btn danger" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-clear"></use></svg>
+        <span>پاک</span>
+      </button>
+    </div>
+
+    <hr />
+
+    <div class="meta">
+      <span>برگردان</span>
+      <span id="engine"></span>
+    </div>
+
+    <div id="targetText" class="output font-vazir" tabindex="0" role="textbox" aria-readonly="true" data-placeholder="نتیجه اینجا ظاهر می‌شود…"></div>
+
+    <div class="meta">
+      <span id="unknownInfo"></span>
+    </div>
+
+    <div class="toolbar">
+      <button id="copyBtn" class="btn" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-copy"></use></svg>
+        <span>کپی</span>
+      </button>
+      <button id="speakTargetBtn" class="btn" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-speaker"></use></svg>
+        <span>تلفظ</span>
+      </button>
+      <button id="saveBtn" class="btn" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-save"></use></svg>
+        <span>ذخیره</span>
+      </button>
+      <button id="downloadBtn" class="btn" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-download"></use></svg>
+        <span>دانلود</span>
+      </button>
+      <button id="historyToggleBtn" class="btn" type="button" aria-expanded="false" aria-controls="historyList">
+        <svg class="i" aria-hidden="true"><use href="#i-history"></use></svg>
+        <span>تاریخچه</span>
+      </button>
+      <button id="dictToggleBtn" class="btn" type="button" aria-expanded="false" aria-controls="dictPanel">
+        <svg class="i" aria-hidden="true"><use href="#i-book"></use></svg>
+        <span>دیکشنری</span>
+      </button>
+      <button id="importBtn" class="btn" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-upload"></use></svg>
+        <span>وارد کردن JSON</span>
+      </button>
+      <button id="exportBtn" class="btn" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-download"></use></svg>
+        <span>خروجی JSON</span>
+      </button>
+      <button id="clearHistoryBtn" class="btn danger hidden" type="button">
+        <svg class="i" aria-hidden="true"><use href="#i-trash"></use></svg>
+        <span>پاک کردن تاریخچه</span>
+      </button>
+    </div>
+
+    <div id="equivWrap" class="equiv font-vazir hidden" aria-live="polite"></div>
+
+    <section id="dictPanel" class="dict hidden" aria-label="دیکشنری داخلی">
+      <div class="dotline" aria-hidden="true"></div>
+      <div class="dictRow">
+        <label>
+          <span>عبارت مبدأ</span>
+          <input id="dictSource" type="text" placeholder="مثلاً: چطوری" />
+        </label>
+        <label>
+          <span>ترجمه / معادل</span>
+          <input id="dictTarget" type="text" placeholder="مثلاً: How are you" />
+        </label>
+        <label>
+          <span>از</span>
+          <select id="dictFrom"></select>
+        </label>
+        <label>
+          <span>به</span>
+          <select id="dictTo"></select>
+        </label>
+        <label>
+          <span>سبک</span>
+          <select id="dictStyle"></select>
+        </label>
+        <button id="dictAdd" class="btn primary" type="button">
+          <svg class="i" aria-hidden="true"><use href="#i-save"></use></svg>
+          <span>افزودن</span>
+        </button>
+      </div>
+      <div class="dotline" aria-hidden="true"></div>
+      <div id="dictList" class="dictList"></div>
+    </section>
+
+    <ul id="historyList" class="history hidden"></ul>
+
+    <p class="footer-note sub">
+      بدون کارت، بدون صفحه؛ فقط خط، خط‌چین و نقطه. اگر واژه‌ای را نداشت، آن را به دیکشنری نادر اضافه کن.
+    </p>
+  </div>
+
+  <input type="file" id="fileInput" accept="application/json,.json" class="hidden" />
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="application/json" id="seedLexicon">
+[
+{"id":"hello","base":{"en":"Hello","fa":"سلام","ar":"مرحبا","tr":"Merhaba"},"variants":{"en":{"colloquial":"Hi","friendly":"Hey","formal":"Greetings","literary":"Salutations","rare":"Greetings"},"fa":{"formal":"با سلام","colloquial":"سلام","friendly":"سلام","literary":"درود","rare":"درود"}}},
+{"id":"goodbye","base":{"en":"Goodbye","fa":"خداحافظ","ar":"وداعا","tr":"Hoşça kal"},"variants":{"en":{"colloquial":"Bye","formal":"Farewell","literary":"Adieu","rare":"Farewell"},"fa":{"colloquial":"خدافظ","formal":"بدرود","literary":"بدرود","rare":"بدرود"}}},
+{"id":"thanks","base":{"en":"Thank you","fa":"ممنون","ar":"شكرا","tr":"teşekkürler"},"variants":{"en":{"colloquial":"Thanks","formal":"I appreciate it","literary":"Gratitude","rare":"Gratitude"},"fa":{"colloquial":"مرسی","formal":"سپاسگزارم","literary":"سپاس","rare":"سپاس"}}},
+{"id":"please","base":{"en":"Please","fa":"لطفا","ar":"من فضلك","tr":"lütfen"},"variants":{"en":{"formal":"I request","literary":"Entreat","rare":"Kindly"},"fa":{"formal":"خواهشمندم","literary":"بس که","rare":"خواهشمندم"}}},
+{"id":"sorry","base":{"en":"Sorry","fa":"متاسفم","ar":"آسف","tr":"özür dilerim"},"variants":{"en":{"formal":"I apologize","literary":"Pardon","rare":"Pardon"},"fa":{"formal":"پوزش می‌خواهم","literary":"درگذر","rare":"پوزش"}}},
+{"id":"welcome","base":{"en":"Welcome","fa":"خوش آمدید","ar":"أهلا وسهلا","tr":"hoş geldiniz"},"variants":{"fa":{"colloquial":"خوش آمدی","literary":"درود بر تو","rare":"خوش‌آمد"}}},
+{"id":"how_are_you","base":{"en":"How are you","fa":"حالت چطور است","ar":"كيف حالك","tr":"Nasılsın"},"variants":{"en":{"colloquial":"How's it going","formal":"How do you do","rare":"Well?"},"fa":{"colloquial":"چطوری","friendly":"چطوری","formal":"حالتان چطور است","literary":"احوال شما چگونه است","rare":"چطورید؟"}}},
+{"id":"my_name_is","base":{"en":"My name is","fa":"اسم من است","ar":"اسمي","tr":"Benim adım"},"variants":{"fa":{"colloquial":"اسمم","formal":"نامم","rare":"نامم"}}},
+{"id":"what_is_your_name","base":{"en":"What is your name","fa":"اسمت چیست","ar":"ما اسمك","tr":"Adın ne"},"variants":{"fa":{"colloquial":"اسمت چیه","formal":"نامت چیست","rare":"نامت چیست؟"}}},
+{"id":"where_are_you_from","base":{"en":"Where are you from","fa":"اهل کجایی","ar":"من أين أنت","tr":"Nerelisin"},"variants":{"fa":{"colloquial":"کجایی","formal":"اهل کجایید","rare":"کجا جای توست؟"}}},
+{"id":"i_love_you","base":{"en":"I love you","fa":"دوستت دارم","ar":"أحبك","tr":"Seni seviyorum"},"variants":{"en":{"formal":"I adore you","friendly":"Love you","literary":"I am devoted to you","rare":"I am devoted"},"fa":{"colloquial":"عاشقتم","friendly":"عاشقتم","formal":"محبت می‌ورزم","literary":"دلبسته‌ام","rare":"دلبسته‌ام"}}},
+{"id":"good_morning","base":{"en":"Good morning","fa":"صبح بخیر","ar":"صباح الخير","tr":"Günaydın"},"variants":{"fa":{"formal":"صبح به خیر","literary":"سحر بخیر","rare":"سحر بخیر"}}},
+{"id":"good_night","base":{"en":"Good night","fa":"شب بخیر","ar":"تصبح على خير","tr":"İyi geceler"},"variants":{"fa":{"literary":"شام بخیر","rare":"شام بخیر"}}},
+{"id":"see_you_later","base":{"en":"See you later","fa":"بعدا می‌بینمت","ar":"أراك لاحقا","tr":"Görüşürüz"},"variants":{"fa":{"colloquial":"تا بعد","formal":"بدرود","rare":"تا دیدار"}}},
+{"id":"no_problem","base":{"en":"No problem","fa":"مشکلی نیست","ar":"لا مشكلة","tr":"Sorun değil"},"variants":{"fa":{"colloquial":"مهم نیست","formal":"قابلی نداشت","rare":"مهم نیست"}}},
+{"id":"i_dont_know","base":{"en":"I don't know","fa":"نمی‌دانم","ar":"لا أعرف","tr":"Bilmiyorum"},"variants":{"fa":{"colloquial":"نمیدونم","formal":"آگاه نیستم","rare":"ندانسته‌ام"}}},
+{"id":"can_you_help_me","base":{"en":"Can you help me","fa":"میشه کمکم کنی","ar":"هل يمكنك مساعدتي","tr":"Bana yardım eder misin"},"variants":{"fa":{"formal":"می‌توانی کمکم کنی","literary":"یاری‌ام می‌کنی","rare":"یاری‌ام می‌کنی؟"}}},
+{"id":"how_much_is_this","base":{"en":"How much is this","fa":"این چنده","ar":"بكم هذا","tr":"Bu ne kadar"},"variants":{"fa":{"colloquial":"قیمتش چنده","formal":"این چقدر است","rare":"بهای این چیست؟"}}},
+{"id":"i_am_hungry","base":{"en":"I am hungry","fa":"گرسنه هستم","ar":"أنا جائع","tr":"Açım"},"variants":{"fa":{"colloquial":"گشنمه","formal":"گرسنه‌ام","rare":"گرسنه‌ام"}}},
+{"id":"i_am_thirsty","base":{"en":"I am thirsty","fa":"تشنه هستم","ar":"أنا عطشان","tr":"Susadım"},"variants":{"fa":{"colloquial":"تشنمه","formal":"تشنه‌ام","rare":"تشنه‌ام"}}},
+{"id":"be_careful","base":{"en":"Be careful","fa":"مراقب باش","ar":"كن حذرا","tr":"Dikkatli ol"},"variants":{"fa":{"colloquial":"مواظب باش","formal":"احتیاط کن","rare":"هوشیار باش"}}},
+{"id":"congratulations","base":{"en":"Congratulations","fa":"تبریک","ar":"مبروك","tr":"Tebrikler"},"variants":{"fa":{"formal":"شادباش","literary":"آفرین","rare":"شادباش"}}},
+{"id":"happy_birthday","base":{"en":"Happy birthday","fa":"تولدت مبارک","ar":"عيد ميلاد سعيد","tr":"Doğum günün kutlu olsun"},"variants":{"fa":{"formal":"زادروزت مبارک","rare":"زادروزت خجسته"}}},
+{"id":"best_regards","base":{"en":"Best regards","fa":"با احترام","ar":"مع أطيب التحيات","tr":"Saygılarımla"},"variants":{"fa":{"formal":"ارادتمند","literary":"درود و احترام","rare":"درود و احترام"}}},
+{"id":"nice_to_meet_you","base":{"en":"Nice to meet you","fa":"از آشنایی با شما خوشحالم","ar":"تشرفنا","tr":"Tanıştığıma memnun oldum"},"variants":{"fa":{"colloquial":"خوشوقتم","rare":"خوش‌آمد دیدار"}}},
+{"id":"what_do_you_do","base":{"en":"What do you do","fa":"چه کاره ای","ar":"ماذا تعمل","tr":"Ne iş yapıyorsun"},"variants":{"fa":{"colloquial":"شغلت چیه","formal":"چه می‌کنی","rare":"پیشه‌ات چیست؟"}}},
+{"id":"where_do_you_live","base":{"en":"Where do you live","fa":"کجا زندگی می‌کنی","ar":"أين تسكن","tr":"Nerede yaşıyorsun"},"variants":{"fa":{"colloquial":"کجایی","formal":"سکانت کجاست","rare":"سکانت کجاست؟"}}},
+{"id":"what_time_is_it","base":{"en":"What time is it","fa":"ساعت چند است","ar":"كم الساعة","tr":"Saat kaç"},"variants":{"fa":{"colloquial":"ساعت چنده","rare":"ساعت چند است؟"}}},
+{"id":"how_old_are_you","base":{"en":"How old are you","fa":"چند سالته","ar":"كم عمرك","tr":"Kaç yaşındasın"},"variants":{"fa":{"colloquial":"سنت چنده","formal":"سن‌ات چقدر است","rare":"سن‌ات چقدر است؟"}}},
+{"id":"what_does_it_mean","base":{"en":"What does it mean","fa":"یعنی چی","ar":"ماذا يعني","tr":"Ne anlama geliyor"},"variants":{"fa":{"colloquial":"معناش چیه","formal":"معنایش چیست","rare":"معنا چیست؟"}}},
+{"id":"translate_this","base":{"en":"Translate this","fa":"این را ترجمه کن","ar":"ترجم هذا","tr":"Bunu çevir"},"variants":{"fa":{"formal":"ترجمه‌اش کن","rare":"برگردان این را"}}},
+{"id":"do_you_understand","base":{"en":"Do you understand","fa":"فهمیدی","ar":"هل تفهم","tr":"Anladın mı"},"variants":{"fa":{"formal":"متوجه شدی","rare":"دریافتی؟"}}},
+{"id":"i_dont_understand","base":{"en":"I don't understand","fa":"نفهمیدم","ar":"لا أفهم","tr":"Anlamadım"},"variants":{"fa":{"formal":"متوجه نشدم","rare":"فهم نیامد"}}},
+{"id":"repeat_please","base":{"en":"Repeat please","fa":"لطفا تکرار کن","ar":"أعد من فضلك","tr":"Lütfen tekrarla"},"variants":{"fa":{"colloquial":"دوباره بگو","rare":"بازگو"}}},
+{"id":"speak_slowly","base":{"en":"Speak slowly","fa":"آهسته صحبت کن","ar":"تحدث ببطء","tr":"Yavaş konuş"},"variants":{"fa":{"colloquial":"آرامتر حرف بزن","rare":"شمرده سخن گو"}}},
+{"id":"artificial_intelligence","base":{"en":"Artificial intelligence","fa":"هوش مصنوعی","ar":"ذكاء اصطناعي","tr":"yapay zeka"},"variants":{"fa":{"formal":"هوشِ مصنوع","rare":"اندیشهٔ ماشین"}}},
+{"id":"machine_learning","base":{"en":"Machine learning","fa":"یادگیری ماشین","ar":"تعلم الآلة","tr":"makine öğrenmesi"},"variants":{"fa":{"formal":"آموختن ماشین","rare":"آموختنِ ماشین"}}},
+{"id":"full_stack","base":{"en":"Full stack","fa":"تمام‌پشته","ar":"كامل المكدس","tr":"tam yığın"},"variants":{"fa":{"colloquial":"فول استک","rare":"همه‌لایه"}}},
+{"id":"web_developer","base":{"en":"Web developer","fa":"توسعه‌دهنده وب","ar":"مطور ويب","tr":"web geliştirici"},"variants":{"fa":{"formal":"برنامه‌نویس وب","rare":"آفرینندهٔ وب"}}},
+{"id":"digital_experience","base":{"en":"Digital experience","fa":"تجربه دیجیتال","ar":"تجربة رقمية","tr":"dijital deneyim"},"variants":{"fa":{"formal":"تجربهٔ دیجیتال","rare":"تجربهٔ رقمی"}}},
+{"id":"virtual_3d_campus","base":{"en":"Virtual 3D campus","fa":"دانشگاه سه‌بعدی مجازی"},"variants":{"fa":{"rare":"پردیسِ سه‌بعدی"}}},
+{"id":"portfolio","base":{"en":"Portfolio","fa":"نمونه‌کار","ar":"معرض الأعمال","tr":"portföy"},"variants":{"fa":{"rare":"کارنامهٔ آفرینش"}}},
+"yes|بله",
+"no|نه",
+"ok|باشه",
+"friend|دوست",
+"love|عشق",
+"family|خانواده",
+"water|آب",
+"food|غذا",
+"bread|نان",
+"tea|چای",
+"coffee|قهوه",
+"milk|شیر",
+"book|کتاب",
+"school|مدرسه",
+"student|دانشجو",
+"teacher|معلم",
+"work|کار",
+"time|زمان",
+"day|روز",
+"night|شب",
+"morning|صبح",
+"evening|عصر",
+"today|امروز",
+"tomorrow|فردا",
+"yesterday|دیروز",
+"now|اکنون",
+"here|اینجا",
+"there|آنجا",
+"this|این",
+"that|آن",
+"who|چه کسی",
+"what|چه",
+"where|کجا",
+"when|کی",
+"why|چرا",
+"how|چگونه",
+"name|نام",
+"age|سن",
+"money|پول",
+"price|قیمت",
+"buy|خرید",
+"sell|فروش",
+"big|بزرگ",
+"small|کوچک",
+"good|خوب",
+"bad|بد",
+"new|جدید",
+"old|قدیمی",
+"hot|گرم",
+"cold|سرد",
+"fast|سریع",
+"slow|کند",
+"easy|آسان",
+"difficult|سخت",
+"beautiful|زیبا",
+"happy|خوشحال",
+"sad|ناراحت",
+"angry|عصبانی",
+"tired|خسته",
+"sick|بیمار",
+"healthy|سالم",
+"help|کمک",
+"question|سوال",
+"answer|جواب",
+"language|زبان",
+"country|کشور",
+"city|شهر",
+"street|خیابان",
+"house|خانه",
+"door|در",
+"window|پنجره",
+"car|ماشین",
+"phone|تلفن",
+"computer|رایانه",
+"internet|اینترنت",
+"email|ایمیل",
+"message|پیام",
+"search|جستجو",
+"learn|یاد گرفتن",
+"read|خواندن",
+"write|نوشتن",
+"speak|صحبت کردن",
+"listen|گوش دادن",
+"understand|فهمیدن",
+"remember|به خاطر سپردن",
+"forget|فراموش کردن",
+"start|شروع",
+"stop|توقف",
+"open|باز کردن",
+"close|بستن",
+"more|بیشتر",
+"less|کمتر",
+"very|خیلی",
+"i|من",
+"you|تو",
+"he|او",
+"she|او",
+"we|ما",
+"they|آنها",
+"my|مال من",
+"your|مال تو",
+"his|مال او",
+"her|مال او",
+"our|مال ما",
+"their|مال آنها",
+"is|هست",
+"are|هستند",
+"am|هستم",
+"was|بود",
+"were|بودند",
+"have|داشتن",
+"has|دارد",
+"had|داشت",
+"do|انجام دادن",
+"does|انجام می‌دهد",
+"did|انجام داد",
+"can|توانستن",
+"could|می‌توانست",
+"will|خواهد",
+"would|می‌شد",
+"should|باید",
+"may|شاید",
+"might|ممکن است",
+"must|باید",
+"need|نیاز",
+"want|خواستن",
+"like|پسندیدن",
+"know|دانستن",
+"think|فکر کردن",
+"say|گفتن",
+"tell|گفتن",
+"see|دیدن",
+"look|نگاه کردن",
+"come|آمدن",
+"go|رفتن",
+"get|گرفتن",
+"make|ساختن",
+"take|گرفتن",
+"give|دادن",
+"use|استفاده کردن",
+"find|پیدا کردن",
+"ask|پرسیدن",
+"call|صدا زدن",
+"live|زندگی کردن",
+"person|شخص",
+"man|مرد",
+"woman|زن",
+"child|کودک",
+"boy|پسر",
+"girl|دختر",
+"mother|مادر",
+"father|پدر",
+"brother|برادر",
+"sister|خواهر",
+"son|پسر",
+"daughter|دختر",
+"one|یک",
+"two|دو",
+"three|سه",
+"four|چهار",
+"five|پنج",
+"six|شش",
+"seven|هفت",
+"eight|هشت",
+"nine|نه",
+"ten|ده",
+"first|اول",
+"last|آخر",
+"left|چپ",
+"right|راست",
+"up|بالا",
+"down|پایین",
+"in|در",
+"out|بیرون",
+"on|روی",
+"under|زیر",
+"over|بالای",
+"between|بین",
+"before|قبل",
+"after|بعد",
+"always|همیشه",
+"never|هرگز",
+"often|اغلب",
+"sometimes|گاهی",
+"maybe|شاید",
+"of course|البته",
+"absolutely|کاملا",
+"exactly|دقیقا",
+"why not|چرا نه",
+"never mind|مهم نیست",
+"no worries|نگران نباش",
+"you're welcome|خواهش می‌کنم",
+"not at all|قابلی نداشت",
+"have a nice day|روز خوبی داشته باشی",
+"good luck|موفق باشی",
+"well done|آفرین",
+"long time no see|مدتهاست ندیدمت",
+"what's up|چه خبر",
+"cheers|به سلامتی",
+"take care|مراقب خودت باش",
+"i miss you|دلتنگتم",
+"it depends|بستگی دارد",
+"i agree|موافقم",
+"i disagree|مخالفم",
+"louder please|بلندتر لطفا",
+"what is this|این چیه",
+"near|نزدیک",
+"far|دور",
+"early|زود",
+"late|دیر",
+"free|رایگان",
+"paid|پولی",
+"closed|بسته",
+"full|پر",
+"empty|خالی",
+"clean|تمیز",
+"dirty|کثیف",
+"safe|امن",
+"dangerous|خطرناک",
+"important|مهم",
+"simple|ساده",
+"complex|پیچیده",
+"problem|مشکل",
+"solution|راه حل",
+"idea|ایده",
+"reason|دلیل",
+"result|نتیجه",
+"cause|علت",
+"effect|اثر",
+"fact|واقعیت",
+"truth|حقیقت",
+"lie|دروغ",
+"wrong|غلط",
+"mistake|اشتباه",
+"correct|درست",
+"try|تلاش",
+"succeed|موفق شدن",
+"fail|شکست خوردن",
+"win|برد",
+"lose|باخت",
+"begin|شروع",
+"end|پایان",
+"middle|وسط",
+"part|بخش",
+"whole|کل",
+"half|نصف",
+"all|همه",
+"none|هیچ",
+"some|بعضی",
+"many|زیاد",
+"few|کم",
+"each|هر",
+"every|هر",
+"other|دیگر",
+"same|یکسان",
+"different|متفاوت",
+"similar|مشابه",
+"example|مثال",
+"type|نوع",
+"kind|گونه",
+"form|شکل",
+"way|راه",
+"method|روش",
+"process|فرایند",
+"system|سامانه",
+"structure|ساختار",
+"tool|ابزار",
+"device|دستگاه",
+"machine|ماشین",
+"power|قدرت",
+"energy|انرژی",
+"light|نور",
+"dark|تاریکی",
+"color|رنگ",
+"sound|صدا",
+"voice|صدا",
+"word|واژه",
+"sentence|جمله",
+"paragraph|پاراگراف",
+"text|متن",
+"page|صفحه",
+"line|خط",
+"point|نقطه",
+"dash|خط‌چین",
+"file|فایل",
+"folder|پوشه",
+"data|داده",
+"information|اطلاعات",
+"knowledge|دانش",
+"science|علم",
+"art|هنر",
+"history|تاریخ",
+"university|دانشگاه",
+"research|پژوهش",
+"paper|مقاله",
+"model|مدل",
+"algorithm|الگوریتم",
+"database|پایگاه داده",
+"index|ایندکس",
+"query|پرس‌وجو",
+"frontend|فرانت‌اند",
+"backend|بک‌اند",
+"API|ای‌پی‌آی",
+"UI|رابط کاربری",
+"UX|تجربه کاربری",
+"design|طراحی",
+"typography|تایپوگرافی",
+"font|فونت",
+"icon|آیکون",
+"theme|تم",
+"animation|انیمیشن",
+"3D|سه‌بعدی",
+"virtual campus|دانشگاه مجازی",
+"iPhone|آیفون",
+"Instagram|اینستاگرام",
+"YouTube|یوتیوب",
+"social media|شبکه اجتماعی",
+"cartoon|کارتون",
+"clip|کلیپ",
+"video|ویدیو",
+"image|تصویر",
+"modern|مدرن",
+"stylish|شیک",
+"cinematic|سینمایی",
+"minimal|مینیمال",
+"rare|نادر",
+"scarce|کمیاب",
+"unique|یکتا",
+"translation|ترجمه",
+"translator|مترجم",
+"dictionary|واژه‌نامه",
+"vocabulary|واژگان",
+"grammar|دستور زبان",
+"pronunciation|تلفظ",
+"single file|تک‌فایل",
+"offline|آفلاین",
+"online|آنلاین",
+"IndexedDB|ایندکس‌دی‌بی",
+"Blaze|بلیز"
+]
+  </script>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const LANGS = [
+        { code: "fa", name: "فارسی", dir: "rtl", locale: "fa-IR" },
+        { code: "en", name: "English", dir: "ltr", locale: "en-US" },
+        { code: "ar", name: "العربية", dir: "rtl", locale: "ar-SA" },
+        { code: "tr", name: "Türkçe", dir: "ltr", locale: "tr-TR" },
+        { code: "fr", name: "Français", dir: "ltr", locale: "fr-FR" },
+        { code: "de", name: "Deutsch", dir: "ltr", locale: "de-DE" },
+        { code: "es", name: "Español", dir: "ltr", locale: "es-ES" },
+        { code: "ru", name: "Русский", dir: "ltr", locale: "ru-RU" }
+      ];
+
+      const LANG_ORDER = ["en", "fa", "ar", "tr", "fr", "de", "es", "ru"];
+      const STYLES = ["default", "colloquial", "formal", "friendly", "literary", "scientific", "long", "rare"];
+      const TYPES = ["nastaliq", "kufic", "minimal", "vazir"];
+      const MODES = ["auto", "offline", "online"];
+
+      const STYLE_LABELS = {
+        default: "پیش‌فرض",
+        colloquial: "محاوره",
+        formal: "رسمی",
+        friendly: "دوستانه",
+        literary: "کتابی",
+        scientific: "علمی",
+        long: "متن بلند",
+        rare: "نادر"
+      };
+
+      const TYPE_LABELS = {
+        nastaliq: "نستعلیق",
+        kufic: "کوفی",
+        minimal: "مینیمال",
+        vazir: "وزیر"
+      };
+
+      const MODE_LABELS = {
+        auto: "خودکار",
+        offline: "آفلاین",
+        online: "آنلاین"
+      };
+
+      const ENGINE_LABELS = {
+        local: "دیکشنری نادر",
+        word: "واژه‌به‌واژهٔ نادر",
+        partial: "بخشی / نادر",
+        online: "آنلاین",
+        same: "یکسان",
+        none: "—"
+      };
+
+      const REWRITE = {
+        fa: {
+          colloquial: [
+            ["با سلام", "سلام"], ["سپاسگزارم", "مرسی"], ["خواهشمندم", "لطفا"],
+            ["پوزش می‌خواهم", "ببخشید"], ["حالتان چطور است", "چطوری"],
+            ["محبت می‌ورزم", "عاشقتم"], ["بدرود", "خدافظ"], ["بله", "آره"], ["خیر", "نه"]
+          ],
+          formal: [
+            ["سلام", "با سلام"], ["مرسی", "سپاسگزارم"], ["لطفا", "خواهشمندم"],
+            ["ببخشید", "پوزش می‌خواهم"], ["چطوری", "حالتان چطور است"],
+            ["عاشقتم", "محبت می‌ورزم"], ["خدافظ", "بدرود"], ["آره", "بله"], ["نه", "خیر"]
+          ],
+          literary: [
+            ["سلام", "درود"], ["ممنون", "سپاس"], ["خداحافظ", "بدرود"],
+            ["دوست", "یار"], ["خانه", "سرای"], ["شب", "شام"], ["صبح", "سحر"]
+          ],
+          scientific: [
+            ["سوال", "پرسش"], ["جواب", "پاسخ"], ["کار", "فرایند"],
+            ["مشکل", "چالش"], ["چیز", "پدیده"]
+          ]
+        },
+        en: {
+          colloquial: [
+            ["Greetings", "Hey"], ["Thank you", "Thanks"], ["I apologize", "Sorry"],
+            ["How do you do", "How are you"], ["Farewell", "Bye"],
+            ["Affirmative", "Yeah"], ["Negative", "Nope"]
+          ],
+          formal: [
+            ["Hey", "Greetings"], ["Thanks", "Thank you"], ["Sorry", "I apologize"],
+            ["Bye", "Farewell"], ["Yeah", "Affirmative"], ["Nope", "Negative"],
+            ["How are you", "How do you do"]
+          ],
+          literary: [
+            ["Hello", "Salutations"], ["Friend", "Companion"], ["House", "Dwelling"],
+            ["Night", "Evening"]
+          ],
+          scientific: [
+            ["Question", "Query"], ["Answer", "Response"], ["Work", "Process"],
+            ["Problem", "Challenge"], ["Thing", "Phenomenon"]
+          ]
+        }
+      };
+
+      const RARE = {
+        fa: [
+          ["سلام", "درود"], ["ممنون", "سپاس"], ["خداحافظ", "بدرود"],
+          ["دوست", "یار"], ["خانه", "سرای"], ["شب", "شام"], ["صبح", "سحر"],
+          ["عشق", "مهَر"], ["زیبا", "دلربا"], ["سریع", "شتابان"],
+          ["کند", "آهسته"], ["سخت", "دشوار"], ["کمک", "یاری"],
+          ["هوش مصنوعی", "اندیشهٔ ماشین"], ["یادگیری ماشین", "آموختنِ ماشین"]
+        ],
+        en: [
+          ["hello", "greetings"], ["thanks", "gratitude"], ["goodbye", "farewell"],
+          ["friend", "companion"], ["love", "devotion"], ["house", "dwelling"],
+          ["beautiful", "exquisite"], ["fast", "swift"], ["slow", "languid"],
+          ["difficult", "arduous"], ["help", "aid"], ["question", "inquiry"],
+          ["answer", "rejoinder"], ["artificial intelligence", "synthetic cognition"]
+        ]
+      };
+
+      const el = {
+        sourceLang: document.getElementById("sourceLang"),
+        targetLang: document.getElementById("targetLang"),
+        styleSel: document.getElementById("styleSel"),
+        typeSel: document.getElementById("typeSel"),
+        modeSel: document.getElementById("modeSel"),
+        source: document.getElementById("sourceText"),
+        target: document.getElementById("targetText"),
+        counts: document.getElementById("counts"),
+        status: document.getElementById("status"),
+        engine: document.getElementById("engine"),
+        unknownInfo: document.getElementById("unknownInfo"),
+        equivWrap: document.getElementById("equivWrap"),
+        historyList: document.getElementById("historyList"),
+        historyToggleBtn: document.getElementById("historyToggleBtn"),
+        clearHistoryBtn: document.getElementById("clearHistoryBtn"),
+        dictPanel: document.getElementById("dictPanel"),
+        dictToggleBtn: document.getElementById("dictToggleBtn"),
+        dictSource: document.getElementById("dictSource"),
+        dictTarget: document.getElementById("dictTarget"),
+        dictFrom: document.getElementById("dictFrom"),
+        dictTo: document.getElementById("dictTo"),
+        dictStyle: document.getElementById("dictStyle"),
+        dictAdd: document.getElementById("dictAdd"),
+        dictList: document.getElementById("dictList"),
+        fileInput: document.getElementById("fileInput"),
+        toast: document.getElementById("toast")
+      };
+
+      const state = {
+        sourceLang: "en",
+        targetLang: "fa",
+        style: "default",
+        type: "vazir",
+        mode: "auto",
+        seed: [],
+        custom: [],
+        concepts: new Map(),
+        index: null,
+        fuzzy: null,
+        db: null
+      };
+
+      let abortController = null;
+      let debounceTimer = null;
+      let toastTimer = null;
+      let persistTimer = null;
+
+      function getLang(code) {
+        return LANGS.find(l => l.code === code) || LANGS[1];
+      }
+
+      function normalize(str) {
+        return String(str || "")
+          .trim()
+          .toLowerCase()
+          .normalize("NFKD")
+          .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+          .replace(/[يى]/g, "ی")
+          .replace(/ك/g, "ک")
+          .replace(/ة/g, "ه")
+          .replace(/[\u200c\u200d\u200e\u200f]/g, "")
+          .replace(/[’'`´]/g, "")
+          .replace(/[^\p{L}\p{N}\s]/gu, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function tokenize(str) {
+        return String(str || "").trim().split(/\s+/).filter(Boolean);
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function decodeHtml(html) {
+        const ta = document.createElement("textarea");
+        ta.innerHTML = html;
+        return ta.value;
+      }
+
+      function applyPairs(text, pairs) {
+        let out = String(text || "");
+        const sorted = [...pairs].sort((a, b) => b[0].length - a[0].length);
+        for (const [from, to] of sorted) out = out.split(from).join(to);
+        return out;
+      }
+
+      function styleText(text, lang, style) {
+        if (!text || style === "default" || style === "long") return text;
+        let out = text;
+        const rules = REWRITE[lang] && REWRITE[lang][style];
+        if (rules) out = applyPairs(out, rules);
+        if (style === "rare" && RARE[lang]) {
+          out = applyPairs(out, RARE[lang]);
+          out = out.replace(/\s+/g, " ").trim();
+        }
+        return out;
+      }
+
+      function parseSeed() {
+        let data = [];
+        try {
+          data = JSON.parse(document.getElementById("seedLexicon").textContent);
+        } catch (err) {
+          console.error("Seed JSON error:", err);
+        }
+
+        const concepts = [];
+        data.forEach((item, i) => {
+          if (typeof item === "string") {
+            const parts = item.split("|").map(s => s.trim());
+            const base = {};
+            if (parts.length >= 2) { base.en = parts[0]; base.fa = parts[1]; }
+            if (parts.length >= 4) { base.ar = parts[2]; base.tr = parts[3]; }
+            if (parts.length >= 8) {
+              base.fr = parts[4]; base.de = parts[5]; base.es = parts[6]; base.ru = parts[7];
+            }
+            concepts.push({ id: "seed-" + i, base, variants: {} });
+          } else if (item && item.base) {
+            concepts.push({
+              id: item.id || ("seed-" + i),
+              base: item.base || {},
+              variants: item.variants || {}
+            });
+          }
+        });
+        return concepts;
+      }
+
+      function buildIndex() {
+        const all = [...state.seed, ...state.custom];
+        state.concepts = new Map(all.map(c => [c.id, c]));
+        state.index = {};
+        state.fuzzy = {};
+
+        LANG_ORDER.forEach(lang => {
+          state.index[lang] = new Map();
+          state.fuzzy[lang] = new Map();
+        });
+
+        const add = (lang, text, conceptId, style) => {
+          const key = normalize(text);
+          if (!key) return;
+          const arr = state.index[lang].get(key) || [];
+          if (!arr.some(x => x.conceptId === conceptId && x.style === style)) {
+            arr.push({ conceptId, style });
+          }
+          state.index[lang].set(key, arr);
+        };
+
+        for (const c of all) {
+          for (const lang of LANG_ORDER) {
+            const base = c.base && c.base[lang];
+            if (base) add(lang, base, c.id, "default");
+
+            const vars = (c.variants && c.variants[lang]) || {};
+            for (const [style, text] of Object.entries(vars)) {
+              if (text) add(lang, text, c.id, style);
+            }
+          }
+        }
+
+        for (const lang of LANG_ORDER) {
+          state.index[lang].forEach((_value, key) => {
+            const len = key.length;
+            if (!state.fuzzy[lang].has(len)) state.fuzzy[lang].set(len, []);
+            state.fuzzy[lang].get(len).push(key);
+          });
+        }
+      }
+
+      function lookupExact(lang, text, style) {
+        const key = normalize(text);
+        if (!key || !state.index || !state.index[lang]) return null;
+        const arr = state.index[lang].get(key);
+        if (!arr || !arr.length) return null;
+
+        const order = [style, "default", "rare", "literary", "formal", "colloquial", "friendly", "scientific", "long"];
+        let hit = null;
+        for (const s of order) {
+          hit = arr.find(x => x.style === s);
+          if (hit) break;
+        }
+        if (!hit) hit = arr[0];
+
+        const concept = state.concepts.get(hit.conceptId);
+        return concept ? { concept, style: hit.style, exact: true } : null;
+      }
+
+      function levenshtein(a, b, max) {
+        if (a === b) return 0;
+        if (Math.abs(a.length - b.length) > max) return max + 1;
+
+        const m = a.length, n = b.length;
+        let prev = Array.from({ length: n + 1 }, (_, i) => i);
+
+        for (let i = 1; i <= m; i++) {
+          const curr = [i];
+          let rowMin = i;
+          for (let j = 1; j <= n; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+            curr[j] = val;
+            if (val < rowMin) rowMin = val;
+          }
+          if (rowMin > max) return max + 1;
+          prev = curr;
+        }
+        return prev[n];
+      }
+
+      function fuzzyLookup(lang, word, style) {
+        const key = normalize(word);
+        if (!key || key.length < 2) return null;
+
+        const exact = lookupExact(lang, key, style);
+        if (exact) return exact;
+
+        const buckets = state.fuzzy && state.fuzzy[lang];
+        if (!buckets) return null;
+
+        const maxDist = key.length <= 4 ? 1 : key.length <= 7 ? 2 : 3;
+        let best = null;
+        let bestD = maxDist + 1;
+
+        for (let len = Math.max(1, key.length - maxDist); len <= key.length + maxDist; len++) {
+          const keys = buckets.get(len) || [];
+          for (const k of keys) {
+            const d = levenshtein(key, k, maxDist);
+            if (d < bestD) {
+              bestD = d;
+              best = { key: k, hit: lookupExact(lang, k, style) };
+            }
+          }
+        }
+
+        return best && best.hit ? { ...best.hit, fuzzy: true, distance: bestD } : null;
+      }
+
+      function getTerm(concept, lang, style) {
+        if (!concept) return "";
+        const vars = (concept.variants && concept.variants[lang]) || {};
+        const order =
+          style === "rare" ? ["rare", "literary", "formal", "default"] :
+          style === "long" ? ["long", "default"] :
+          [style, "default"];
+
+        for (const s of order) {
+          if (vars[s]) return vars[s];
+        }
+
+        if (concept.base && concept.base[lang]) return concept.base[lang];
+        return "";
+      }
+
+      function lookupConcept(lang, text, style, allowFuzzy = false) {
+        const exact = lookupExact(lang, text, style);
+        if (exact || !allowFuzzy) return exact;
+        return fuzzyLookup(lang, text, style);
+      }
+
+      function translateTokens(tokens, from, to, style) {
+        const n = tokens.length;
+        if (!n) return { text: "", engine: "none", unknown: [] };
+
+        const norm = tokens.map(normalize);
+        const dp = new Array(n + 1).fill(null);
+        dp[0] = { score: 0, parts: [] };
+
+        for (let i = 0; i < n; i++) {
+          if (!dp[i]) continue;
+          const maxLen = Math.min(7, n - i);
+
+          for (let len = 1; len <= maxLen; len++) {
+            const phrase = norm.slice(i, i + len).join(" ");
+            const hit = len === 1
+              ? (lookupExact(from, phrase, style) || fuzzyLookup(from, phrase, style))
+              : lookupExact(from, phrase, style);
+
+            if (!hit) continue;
+
+            const term = getTerm(hit.concept, to, style);
+            if (!term) continue;
+
+            const bonus =
+              (hit.exact ? 30 : 0) +
+              (hit.fuzzy ? 12 : 0) +
+              (len > 1 ? 25 : 0) +
+              (hit.style === style ? 10 : 0);
+
+            const score = dp[i].score + len * 100 + bonus;
+
+            if (!dp[i + len] || score > dp[i + len].score) {
+              dp[i + len] = { score, parts: [...dp[i].parts, term] };
+            }
+          }
+        }
+
+        if (dp[n]) {
+          const text = styleText(dp[n].parts.join(" "), to, style);
+          return { text, engine: n === 1 ? "local" : "word", unknown: [] };
+        }
+
+        const parts = [];
+        const unknown = [];
+        let i = 0;
+        let known = 0;
+
+        while (i < n) {
+          let matched = null;
+
+          for (let len = Math.min(7, n - i); len >= 1; len--) {
+            const phrase = norm.slice(i, i + len).join(" ");
+            const hit = len === 1
+              ? (lookupExact(from, phrase, style) || fuzzyLookup(from, phrase, style))
+              : lookupExact(from, phrase, style);
+
+            if (!hit) continue;
+
+            const term = getTerm(hit.concept, to, style);
+            if (!term) continue;
+
+            matched = { len, term };
+            break;
+          }
+
+          if (matched) {
+            parts.push(matched.term);
+            known += matched.len;
+            i += matched.len;
+          } else {
+            parts.push(tokens[i]);
+            unknown.push(tokens[i]);
+            i++;
+          }
+        }
+
+        return {
+          text: styleText(parts.join(" "), to, style),
+          engine: known ? "partial" : "none",
+          unknown
+        };
+      }
+
+      function localTranslateText(text, from, to, style) {
+        const trimmed = String(text || "").trim();
+        if (!trimmed) return { text: "", engine: "none", unknown: [] };
+        if (from === to) return { text: trimmed, engine: "same", unknown: [] };
+
+        const paragraphs = trimmed.split(/\n{2,}/);
+        const out = [];
+        const unknownSet = new Set();
+        const engines = new Set();
+
+        for (const p of paragraphs) {
+          const clean = p.replace(/\n+/g, " ").trim();
+          if (!clean) continue;
+
+          const tokens = tokenize(clean);
+
+          if (tokens.length > 100) {
+            for (let i = 0; i < tokens.length; i += 80) {
+              const chunk = tokens.slice(i, i + 80);
+              const r = translateTokens(chunk, from, to, style);
+              out.push(r.text);
+              r.unknown.forEach(u => unknownSet.add(u));
+              engines.add(r.engine);
+            }
+          } else {
+            const r = translateTokens(tokens, from, to, style);
+            out.push(r.text);
+            r.unknown.forEach(u => unknownSet.add(u));
+            engines.add(r.engine);
+          }
+        }
+
+        let engine = "none";
+        if (engines.has("partial")) engine = "partial";
+        else if (engines.has("word")) engine = "word";
+        else if (engines.has("local")) engine = "local";
+        else if (engines.has("same")) engine = "same";
+
+        return { text: out.join("\n\n"), engine, unknown: [...unknownSet] };
+      }
+
+      function chunkText(text, max = 450) {
+        const clean = String(text || "").replace(/\s+/g, " ").trim();
+        if (!clean) return [];
+
+        const sentences = clean.match(/[^.!?؟۔]+[.!?؟۔]?/g) || [clean];
+        const chunks = [];
+        let buf = "";
+
+        for (const raw of sentences) {
+          const s = raw.trim();
+          if (!s) continue;
+
+          if ((buf + (buf ? " " : "") + s).length <= max) {
+            buf = buf ? buf + " " + s : s;
+          } else {
+            if (buf) chunks.push(buf);
+            buf = s;
+          }
+
+          while (buf.length > max) {
+            chunks.push(buf.slice(0, max).trim());
+            buf = buf.slice(max).trim();
+          }
+        }
+
+        if (buf) chunks.push(buf);
+        return chunks.filter(Boolean);
+      }
+
+      async function apiTranslate(text, from, to) {
+        const url = new URL("https://api.mymemory.translated.net/get");
+        url.searchParams.set("q", String(text).slice(0, 5000));
+        url.searchParams.set("langpair", `${from}|${to}`);
+
+        const res = await fetch(url.toString(), {
+          signal: abortController ? abortController.signal : undefined
+        });
+
+        if (!res.ok) throw new Error("network");
+
+        const data = await res.json();
+        const translated = data && data.responseData && data.responseData.translatedText;
+
+        if (!translated || data.responseStatus !== 200) {
+          throw new Error((data && data.responseDetails) || "api");
+        }
+
+        return decodeHtml(translated);
+      }
+
+      async function translateOnline(text, from, to, style) {
+        const chunks = chunkText(text);
+        const parts = [];
+
+        for (const c of chunks) {
+          const r = await apiTranslate(c, from, to);
+          parts.push(styleText(r, to, style));
+        }
+
+        return parts.join(" ").replace(/\s+/g, " ").trim();
+      }
+
+      function setStatus(message, loading = false) {
+        el.status.textContent = message;
+        el.status.dataset.loading = loading ? "1" : "";
+      }
+
+      function setEngine(engine) {
+        el.engine.textContent = ENGINE_LABELS[engine] || "";
+      }
+
+      function updateCounts() {
+        const text = el.source.value;
+        const chars = text.length;
+        const words = text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0;
+        el.counts.textContent = `${chars} نویسه · ${words} واژه`;
+      }
+
+      function showToast(message, type = "info") {
+        el.toast.textContent = message;
+        el.toast.className = "toast show" + (type === "error" ? " error" : type === "success" ? " success" : "");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.toast.className = "toast"; }, 2400);
+      }
+
+      function applyTypography() {
+        const cls = "font-" + state.type;
+        [el.source, el.target, el.equivWrap].forEach(node => {
+          node.classList.remove("font-nastaliq", "font-kufic", "font-minimal", "font-vazir");
+          node.classList.add(cls);
+        });
+      }
+
+      function applyDirections() {
+        el.source.dir = getLang(state.sourceLang).dir;
+        el.target.dir = getLang(state.targetLang).dir;
+      }
+
+      function option(value, label) {
+        return `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+      }
+
+      function buildSelects() {
+        const langOptions = LANGS.map(l => option(l.code, l.name)).join("");
+        const styleOptions = STYLES.map(s => option(s, STYLE_LABELS[s])).join("");
+        const typeOptions = TYPES.map(s => option(s, TYPE_LABELS[s])).join("");
+        const modeOptions = MODES.map(s => option(s, MODE_LABELS[s])).join("");
+
+        el.sourceLang.innerHTML = langOptions;
+        el.targetLang.innerHTML = langOptions;
+        el.styleSel.innerHTML = styleOptions;
+        el.typeSel.innerHTML = typeOptions;
+        el.modeSel.innerHTML = modeOptions;
+
+        el.dictFrom.innerHTML = langOptions;
+        el.dictTo.innerHTML = langOptions;
+        el.dictStyle.innerHTML = styleOptions;
+      }
+
+      function sanitizeState() {
+        if (!LANGS.some(l => l.code === state.sourceLang)) state.sourceLang = "en";
+        if (!LANGS.some(l => l.code === state.targetLang)) state.targetLang = "fa";
+        if (!STYLES.includes(state.style)) state.style = "default";
+        if (!TYPES.includes(state.type)) state.type = "vazir";
+        if (!MODES.includes(state.mode)) state.mode = "auto";
+      }
+
+      function syncState() {
+        state.sourceLang = el.sourceLang.value;
+        state.targetLang = el.targetLang.value;
+        state.style = el.styleSel.value;
+        state.type = el.typeSel.value;
+        state.mode = el.modeSel.value;
+        applyDirections();
+        applyTypography();
+        persistSettings();
+      }
+
+      function renderEquivalents(text, from) {
+        const hit = lookupExact(from, text, state.style) || lookupExact(from, text, "default");
+        if (!hit) {
+          el.equivWrap.innerHTML = "";
+          el.equivWrap.classList.add("hidden");
+          return;
+        }
+
+        const spans = LANG_ORDER.map(lang => {
+          const term = getTerm(hit.concept, lang, state.style);
+          return term ? `<span>${escapeHtml(lang)}: ${escapeHtml(term)}</span>` : "";
+        }).filter(Boolean);
+
+        el.equivWrap.innerHTML = spans.join("");
+        el.equivWrap.classList.toggle("hidden", spans.length === 0);
+      }
+
+      async function doTranslate() {
+        const raw = el.source.value;
+        const text = raw.trim();
+        updateCounts();
+
+        if (!text) {
+          el.target.textContent = "";
+          setEngine("");
+          el.unknownInfo.textContent = "";
+          el.equivWrap.innerHTML = "";
+          el.equivWrap.classList.add("hidden");
+          setStatus("آماده");
+          return;
+        }
+
+        syncState();
+        const from = state.sourceLang;
+        const to = state.targetLang;
+        const style = state.style;
+        const mode = state.mode;
+
+        if (from === to) {
+          el.target.textContent = styleText(text, to, style);
+          setEngine("same");
+          el.unknownInfo.textContent = "";
+          setStatus("زبان مبدأ و مقصد یکی است");
+          renderEquivalents(text, from);
+          return;
+        }
+
+        setStatus("در حال ترجمه…", true);
+
+        let local = { text: "", engine: "none", unknown: [] };
+        try {
+          local = localTranslateText(text, from, to, style);
+        } catch (err) {
+          console.warn("Local translate error:", err);
+        }
+
+        const tokenCount = tokenize(text).length;
+        const preferLocal =
+          local.engine === "local" ||
+          (local.engine === "word" && tokenCount <= 3);
+
+        const needsOnline =
+          mode === "online" ||
+          (mode === "auto" && !preferLocal && (
+            local.engine === "none" ||
+            local.engine === "partial" ||
+            tokenCount > 3 ||
+            text.length > 250
+          ));
+
+        if (needsOnline && mode !== "offline") {
+          abortController && abortController.abort();
+          abortController = new AbortController();
+
+          try {
+            const online = await translateOnline(text, from, to, style);
+            if (online) {
+              el.target.textContent = online;
+              setEngine("online");
+              el.unknownInfo.textContent = local.unknown.length
+                ? `پیشنهاد افزودن به دیکشنری: ${local.unknown.slice(0, 5).join("، ")}`
+                : "";
+              setStatus("آماده");
+              renderEquivalents(text, from);
+              return;
+            }
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
+        }
+
+        if (local.text) {
+          el.target.textContent = local.text;
+          setEngine(local.engine);
+          el.unknownInfo.textContent = local.unknown.length
+            ? `ناشناخته: ${local.unknown.slice(0, 8).join("، ")} — می‌توانی اضافه‌شان کنی`
+            : "";
+          setStatus(local.unknown.length ? "بخشی از دیکشنری نادر" : "آماده");
+          renderEquivalents(text, from);
+        } else {
+          el.target.textContent = text;
+          setEngine("none");
+          el.unknownInfo.textContent = "مطابقت داخلی نداشت؛ متن مبدأ نگه داشته شد.";
+          setStatus("منتظر افزودن به دیکشنری");
+        }
+      }
+
+      function scheduleTranslate(delay = 900) {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(doTranslate, delay);
+      }
+
+      function speak(text, langCode) {
+        const value = String(text || "").trim();
+        if (!value) {
+          showToast("متنی برای تلفظ نیست.", "error");
+          return;
+        }
+        if (!("speechSynthesis" in window)) {
+          showToast("مرورگر SpeechSynthesis را پشتیبانی نمی‌کند.", "error");
+          return;
+        }
+
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(value);
+        u.lang = getLang(langCode).locale;
+        u.rate = 0.95;
+        window.speechSynthesis.speak(u);
+      }
+
+      async function copyText(text) {
+        const value = String(text || "").trim();
+        if (!value) {
+          showToast("متنی برای کپی نیست.", "error");
+          return;
+        }
+
+        try {
+          await navigator.clipboard.writeText(value);
+          showToast("کپی شد.", "success");
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(el.target);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          document.execCommand("copy");
+          sel.removeAllRanges();
+          showToast("کپی شد.", "success");
+        }
+      }
+
+      async function pasteIntoSource() {
+        try {
+          const text = await navigator.clipboard.readText();
+          el.source.value = text;
+          updateCounts();
+          doTranslate();
+        } catch {
+          showToast("دسترسی به کلیپ‌بورد ممکن نیست؛ دستی Paste کن.", "error");
+        }
+      }
+
+      function downloadText(filename, content, mime = "text/plain;charset=utf-8") {
+        const blob = new Blob([content], { type: mime });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+
+      function downloadTranslation() {
+        const value = el.target.textContent.trim();
+        if (!value) {
+          showToast("متنی برای دانلود نیست.", "error");
+          return;
+        }
+        downloadText(`rare-translation-${state.sourceLang}-to-${state.targetLang}.txt`, value);
+        showToast("دانلود شد.", "success");
+      }
+
+      function swapLanguages() {
+        const tmpLang = el.sourceLang.value;
+        el.sourceLang.value = el.targetLang.value;
+        el.targetLang.value = tmpLang;
+
+        const tmpText = el.source.value;
+        el.source.value = el.target.textContent;
+        el.target.textContent = tmpText;
+
+        syncState();
+        updateCounts();
+        doTranslate();
+      }
+
+      function clearAll() {
+        el.source.value = "";
+        el.target.textContent = "";
+        el.equivWrap.innerHTML = "";
+        el.equivWrap.classList.add("hidden");
+        el.unknownInfo.textContent = "";
+        setEngine("");
+        updateCounts();
+        setStatus("آماده");
+        el.source.focus();
+      }
+
+      // ---------------- IndexedDB ----------------
+      function openDB() {
+        return new Promise((resolve, reject) => {
+          if (!("indexedDB" in window)) {
+            reject(new Error("IndexedDB unavailable"));
+            return;
+          }
+
+          const req = indexedDB.open("obsidian-ice-rare", 1);
+
+          req.onupgradeneeded = (event) => {
+            const db = event.target.result;
+
+            if (!db.objectStoreNames.contains("kv")) {
+              db.createObjectStore("kv", { keyPath: "key" });
+            }
+
+            if (!db.objectStoreNames.contains("history")) {
+              const hs = db.createObjectStore("history", { keyPath: "id", autoIncrement: true });
+              hs.createIndex("ts", "ts", { unique: false });
+            }
+          };
+
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function tx(storeName, mode, fn) {
+        return new Promise((resolve, reject) => {
+          if (!state.db) {
+            reject(new Error("DB not ready"));
+            return;
+          }
+
+          const transaction = state.db.transaction(storeName, mode);
+          const store = transaction.objectStore(storeName);
+          const request = fn(store);
+
+          transaction.oncomplete = () => resolve(request ? request.result : undefined);
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onabort = () => reject(transaction.error);
+        });
+      }
+
+      function kvGet(key) {
+        return tx("kv", "readonly", store => store.get(key));
+      }
+
+      function kvSet(key, value) {
+        return tx("kv", "readwrite", store => store.put({ key, value }));
+      }
+
+      async function loadSettings() {
+        try {
+          const local = JSON.parse(localStorage.getItem("rare-settings") || "{}");
+          Object.assign(state, local);
+        } catch {}
+
+        if (state.db) {
+          try {
+            const rec = await kvGet("settings");
+            if (rec && rec.value) Object.assign(state, rec.value);
+          } catch {}
+        }
+      }
+
+      function persistSettings() {
+        clearTimeout(persistTimer);
+        persistTimer = setTimeout(async () => {
+          const payload = {
+            sourceLang: state.sourceLang,
+            targetLang: state.targetLang,
+            style: state.style,
+            type: state.type,
+            mode: state.mode
+          };
+
+          try { localStorage.setItem("rare-settings", JSON.stringify(payload)); } catch {}
+
+          if (state.db) {
+            try { await kvSet("settings", payload); } catch {}
+          }
+        }, 250);
+      }
+
+      async function loadCustom() {
+        if (state.db) {
+          try {
+            const rec = await kvGet("custom");
+            if (rec && Array.isArray(rec.value)) return rec.value;
+          } catch {}
+        }
+
+        try {
+          const local = JSON.parse(localStorage.getItem("rare-custom") || "[]");
+          return Array.isArray(local) ? local : [];
+        } catch {
+          return [];
+        }
+      }
+
+      async function saveCustom() {
+        try { localStorage.setItem("rare-custom", JSON.stringify(state.custom)); } catch {}
+        if (state.db) {
+          try { await kvSet("custom", state.custom); } catch {}
+        }
+      }
+
+      function renderCustom() {
+        el.dictList.innerHTML = "";
+
+        if (!state.custom.length) {
+          el.dictList.innerHTML = `<div class="dictEmpty">هنوز واژهٔ دستی اضافه نشده است. همین‌جا لغت بده، نادرتر می‌شود.</div>`;
+          return;
+        }
+
+        [...state.custom].reverse().forEach(c => {
+          const pairs = LANG_ORDER
+            .filter(lang => c.base && c.base[lang])
+            .map(lang => `${lang}: ${c.base[lang]}`)
+            .join(" → ");
+
+          const item = document.createElement("div");
+          item.className = "dictItem";
+
+          const span = document.createElement("span");
+          span.textContent = pairs || c.id;
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn danger";
+          btn.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-trash"></use></svg><span>حذف</span>`;
+          btn.addEventListener("click", () => deleteCustom(c.id));
+
+          item.append(span, btn);
+          el.dictList.appendChild(item);
+        });
+      }
+
+      function addCustomEntry() {
+        const sourceText = el.dictSource.value.trim();
+        const targetText = el.dictTarget.value.trim();
+        const from = el.dictFrom.value;
+        const to = el.dictTo.value;
+        const style = el.dictStyle.value;
+
+        if (!sourceText || !targetText) {
+          showToast("هر دو فیلد را پر کن.", "error");
+          return;
+        }
+
+        if (from === to) {
+          showToast("زبان مبدأ و مقصد یکی است.", "error");
+          return;
+        }
+
+        const id = "custom-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
+        const base = {};
+        base[from] = sourceText;
+        base[to] = targetText;
+
+        const variants = {};
+        if (style !== "default") {
+          variants[from] = { [style]: sourceText };
+          variants[to] = { [style]: targetText };
+        }
+
+        state.custom.push({ id, base, variants });
+        saveCustom();
+        buildIndex();
+        renderCustom();
+
+        el.dictSource.value = "";
+        el.dictTarget.value = "";
+
+        showToast("به دیکشنری نادر اضافه شد.", "success");
+        scheduleTranslate(100);
+      }
+
+      function deleteCustom(id) {
+        state.custom = state.custom.filter(c => c.id !== id);
+        saveCustom();
+        buildIndex();
+        renderCustom();
+        showToast("حذف شد.", "success");
+      }
+
+      function importedConcept(item, idx) {
+        const id = "import-" + Date.now() + "-" + idx;
+
+        if (typeof item === "string") {
+          const parts = item.split("|").map(s => s.trim());
+          const base = {};
+          if (parts.length >= 2) { base.en = parts[0]; base.fa = parts[1]; }
+          if (parts.length >= 4) { base.ar = parts[2]; base.tr = parts[3]; }
+          if (parts.length >= 8) { base.fr = parts[4]; base.de = parts[5]; base.es = parts[6]; base.ru = parts[7]; }
+          return { id, base, variants: {} };
+        }
+
+        if (item && item.base) {
+          return { id: item.id || id, base: item.base || {}, variants: item.variants || {} };
+        }
+
+        if (item && item.source && item.target && item.from && item.to) {
+          const base = {};
+          base[item.from] = item.source;
+          base[item.to] = item.target;
+
+          const variants = {};
+          if (item.style && item.style !== "default") {
+            variants[item.from] = { [item.style]: item.source };
+            variants[item.to] = { [item.style]: item.target };
+          }
+
+          return { id, base, variants };
+        }
+
+        return null;
+      }
+
+      async function importJSONFile(file) {
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          const arr = Array.isArray(data) ? data : [data];
+          const imported = arr.map(importedConcept).filter(Boolean);
+
+          if (!imported.length) {
+            showToast("چیز قابل وارداتی پیدا نشد.", "error");
+            return;
+          }
+
+          state.custom.push(...imported);
+          await saveCustom();
+          buildIndex();
+          renderCustom();
+          showToast(`${imported.length} ورودی اضافه شد.`, "success");
+        } catch (err) {
+          console.error(err);
+          showToast("JSON نامعتبر بود.", "error");
+        }
+      }
+
+      function exportCustomJSON() {
+        if (!state.custom.length) {
+          showToast("دیکشنری دستی خالی است.", "error");
+          return;
+        }
+        downloadText("rare-dictionary.json", JSON.stringify(state.custom, null, 2), "application/json");
+        showToast("خروجی JSON گرفته شد.", "success");
+      }
+
+      // ---------------- History ----------------
+      function getLocalHistory() {
+        try {
+          return JSON.parse(localStorage.getItem("rare-history") || "[]");
+        } catch {
+          return [];
+        }
+      }
+
+      function setLocalHistory(items) {
+        try {
+          localStorage.setItem("rare-history", JSON.stringify(items.slice(-100)));
+        } catch {}
+      }
+
+      async function getAllHistory() {
+        if (state.db) {
+          try {
+            const items = await tx("history", "readonly", store => store.getAll());
+            return (items || []).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 100);
+          } catch {}
+        }
+        return getLocalHistory().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 100);
+      }
+
+      async function saveHistoryItem() {
+        const sourceText = el.source.value.trim();
+        const targetText = el.target.textContent.trim();
+
+        if (!sourceText || !targetText) {
+          showToast("متنی برای ذخیره نیست.", "error");
+          return;
+        }
+
+        const item = {
+          source: sourceText,
+          target: targetText,
+          from: state.sourceLang,
+          to: state.targetLang,
+          style: state.style,
+          type: state.type,
+          engine: el.engine.textContent,
+          ts: Date.now()
+        };
+
+        if (state.db) {
+          try {
+            await tx("history", "readwrite", store => store.add(item));
+          } catch {
+            const items = getLocalHistory();
+            items.push(item);
+            setLocalHistory(items);
+          }
+        } else {
+          const items = getLocalHistory();
+          items.push(item);
+          setLocalHistory(items);
+        }
+
+        showToast("در تاریخچه ذخیره شد.", "success");
+        if (!el.historyList.classList.contains("hidden")) renderHistory();
+      }
+
+      async function clearHistory() {
+        if (!confirm("تاریخچه پاک شود؟")) return;
+
+        if (state.db) {
+          try { await tx("history", "readwrite", store => store.clear()); } catch {}
+        }
+
+        setLocalHistory([]);
+        renderHistory();
+        showToast("تاریخچه پاک شد.", "success");
+      }
+
+      async function renderHistory() {
+        const items = await getAllHistory();
+        el.historyList.innerHTML = "";
+
+        if (!items.length) {
+          el.historyList.innerHTML = `<li><span class="hist-meta">تاریخچه خالی است.</span></li>`;
+          el.clearHistoryBtn.classList.add("hidden");
+          return;
+        }
+
+        el.clearHistoryBtn.classList.remove("hidden");
+
+        for (const item of items) {
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn";
+          btn.innerHTML = `
+            <svg class="i" aria-hidden="true"><use href="#i-history"></use></svg>
+            <span class="hist-main">
+              <span class="hist-text"></span>
+              <span class="hist-meta"></span>
+            </span>
+          `;
+
+          const text = btn.querySelector(".hist-text");
+          const meta = btn.querySelector(".hist-meta");
+
+          text.textContent = `${item.source} → ${item.target}`;
+          meta.textContent = `${item.from}→${item.to} · ${STYLE_LABELS[item.style] || item.style} · ${new Date(item.ts || Date.now()).toLocaleString("fa-IR")}`;
+
+          btn.addEventListener("click", () => {
+            el.sourceLang.value = item.from || "en";
+            el.targetLang.value = item.to || "fa";
+            el.styleSel.value = item.style || "default";
+            el.typeSel.value = item.type || "vazir";
+            el.source.value = item.source || "";
+            el.target.textContent = item.target || "";
+            syncState();
+            updateCounts();
+            renderEquivalents(el.source.value.trim(), state.sourceLang);
+          });
+
+          li.appendChild(btn);
+          el.historyList.appendChild(li);
+        }
+      }
+
+      // ---------------- Events ----------------
+      function bindEvents() {
+        el.sourceLang.addEventListener("change", () => { syncState(); scheduleTranslate(650); });
+        el.targetLang.addEventListener("change", () => { syncState(); scheduleTranslate(650); });
+        el.styleSel.addEventListener("change", () => { syncState(); scheduleTranslate(450); });
+        el.typeSel.addEventListener("change", () => { syncState(); });
+        el.modeSel.addEventListener("change", () => { syncState(); scheduleTranslate(450); });
+
+        el.source.addEventListener("input", () => {
+          updateCounts();
+          scheduleTranslate(950);
+        });
+
+        document.getElementById("translateBtn").addEventListener("click", doTranslate);
+        document.getElementById("swapBtn").addEventListener("click", swapLanguages);
+        document.getElementById("clearBtn").addEventListener("click", clearAll);
+        document.getElementById("pasteBtn").addEventListener("click", pasteIntoSource);
+        document.getElementById("copyBtn").addEventListener("click", () => copyText(el.target.textContent));
+        document.getElementById("speakSourceBtn").addEventListener("click", () => speak(el.source.value, state.sourceLang));
+        document.getElementById("speakTargetBtn").addEventListener("click", () => speak(el.target.textContent, state.targetLang));
+        document.getElementById("downloadBtn").addEventListener("click", downloadTranslation);
+        document.getElementById("saveBtn").addEventListener("click", saveHistoryItem);
+
+        el.historyToggleBtn.addEventListener("click", async () => {
+          const hidden = el.historyList.classList.toggle("hidden");
+          el.historyToggleBtn.setAttribute("aria-expanded", String(!hidden));
+          el.clearHistoryBtn.classList.toggle("hidden", hidden);
+          if (!hidden) await renderHistory();
+        });
+
+        el.clearHistoryBtn.addEventListener("click", clearHistory);
+
+        el.dictToggleBtn.addEventListener("click", () => {
+          const hidden = el.dictPanel.classList.toggle("hidden");
+          el.dictToggleBtn.setAttribute("aria-expanded", String(!hidden));
+        });
+
+        el.dictAdd.addEventListener("click", addCustomEntry);
+
+        document.getElementById("importBtn").addEventListener("click", () => el.fileInput.click());
+        el.fileInput.addEventListener("change", async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) await importJSONFile(file);
+          el.fileInput.value = "";
+        });
+
+        document.getElementById("exportBtn").addEventListener("click", exportCustomJSON);
+
+        document.addEventListener("keydown", (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            doTranslate();
+          }
+        });
+      }
+
+      async function init() {
+        state.seed = parseSeed();
+
+        try {
+          state.db = await openDB();
+        } catch (err) {
+          state.db = null;
+          console.warn("IndexedDB init failed:", err);
+        }
+
+        await loadSettings();
+        sanitizeState();
+
+        state.custom = await loadCustom();
+        buildIndex();
+
+        buildSelects();
+        el.sourceLang.value = state.sourceLang;
+        el.targetLang.value = state.targetLang;
+        el.styleSel.value = state.style;
+        el.typeSel.value = state.type;
+        el.modeSel.value = state.mode;
+        el.dictFrom.value = state.sourceLang;
+        el.dictTo.value = state.targetLang;
+        el.dictStyle.value = state.style;
+
+        applyDirections();
+        applyTypography();
+        updateCounts();
+        setStatus("آماده");
+        renderCustom();
+        bindEvents();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>

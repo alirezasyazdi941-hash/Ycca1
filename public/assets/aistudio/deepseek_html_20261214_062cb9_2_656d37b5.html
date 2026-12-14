@@ -1,0 +1,1645 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<title>VoiceNotes — دفتر صوتی</title>
+<style>
+:root{
+  --bg:#0b0f17; --bg2:#111a27; --panel:#0f1622; --panel2:#131c2b;
+  --line:#1e2a3c; --text:#e6edf7; --muted:#8b9bb4;
+  --accent:#6ea8fe; --accent2:#8b5cf6; --danger:#ef4444; --ok:#22c55e;
+  --radius:14px; --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:
+    radial-gradient(1200px 600px at 80% -10%, rgba(139,92,246,.18), transparent 60%),
+    radial-gradient(900px 500px at 0% 0%, rgba(110,168,254,.12), transparent 55%),
+    var(--bg);
+  color:var(--text);
+  font-family:"Vazirmatn", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+  font-size:14px; -webkit-font-smoothing:antialiased;
+}
+[hidden]{display:none !important}
+#app{display:flex;height:100vh;overflow:hidden}
+
+.sidebar{
+  width:230px;flex:0 0 230px;border-inline-end:1px solid var(--line);
+  background:linear-gradient(180deg, rgba(19,28,43,.9), rgba(15,22,34,.9));
+  display:flex;flex-direction:column;gap:6px;padding:16px 12px;
+}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px;padding:6px 8px 14px}
+.logo{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));font-size:16px}
+.nav-btn{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:12px;
+  border:0;background:transparent;color:var(--muted);cursor:pointer;font-family:inherit;
+  font-size:13.5px;text-align:right;transition:.15s}
+.nav-btn:hover{background:rgba(255,255,255,.04);color:var(--text)}
+.nav-btn.active{background:linear-gradient(135deg, rgba(110,168,254,.18), rgba(139,92,246,.18));
+  color:var(--text);box-shadow:inset 0 0 0 1px rgba(110,168,254,.25)}
+.spacer{flex:1}
+.hint{font-size:11.5px;color:var(--muted);line-height:1.7;padding:8px}
+
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);
+  background:rgba(15,22,34,.7);backdrop-filter:blur(8px)}
+.grow{flex:1}
+.search{width:260px;max-width:40vw;padding:9px 12px;border-radius:10px;border:1px solid var(--line);
+  background:var(--bg2);color:var(--text);font-family:inherit;outline:none}
+.search:focus{border-color:rgba(110,168,254,.5)}
+.content{flex:1;min-height:0;overflow:hidden}
+.view{height:100%;overflow:auto}
+#view-notes{overflow:hidden}
+
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:10px;
+  border:1px solid var(--line);background:var(--bg2);color:var(--text);cursor:pointer;
+  font-family:inherit;font-size:13px;transition:.15s;white-space:nowrap}
+.btn:hover{border-color:rgba(110,168,254,.45);background:var(--panel2)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#fff;
+  box-shadow:0 6px 18px rgba(110,168,254,.25)}
+.btn.danger{background:rgba(239,68,68,.1);border-color:rgba(239,68,68,.3);color:#fca5a5}
+.btn.ghost{background:transparent}
+
+.split{display:grid;grid-template-columns:minmax(280px,340px) 1fr;gap:14px;padding:14px;height:100%;min-height:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.list-panel{padding:10px}
+.editor-panel{padding:14px;overflow:auto}
+
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:4px 2px 10px}
+.chip{padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg2);
+  color:var(--muted);font-size:12px;cursor:pointer;font-family:inherit}
+.chip.active{background:rgba(110,168,254,.15);border-color:rgba(110,168,254,.5);color:var(--text)}
+
+.note-list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-inline-end:2px}
+.note-card{padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);
+  cursor:pointer;transition:.15s}
+.note-card:hover{border-color:rgba(110,168,254,.4);transform:translateY(-1px)}
+.note-card.active{border-color:rgba(110,168,254,.6);
+  background:linear-gradient(135deg, rgba(110,168,254,.12), rgba(139,92,246,.08))}
+.nc-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.nc-title{font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nc-date{font-size:11px;color:var(--muted);flex-shrink:0}
+.nc-excerpt{margin-top:6px;color:var(--muted);font-size:12.5px;line-height:1.7;max-height:44px;overflow:hidden}
+.nc-bottom{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.tag{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(139,92,246,.15);
+  color:#c4b5fd;border:1px solid rgba(139,92,246,.25)}
+.badge{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);
+  color:var(--muted);margin-inline-start:auto}
+.badge.error{color:#fca5a5;border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.1)}
+.badge.transcribing{color:#fcd34d;border-color:rgba(252,211,77,.35);background:rgba(252,211,77,.08)}
+.badge.ready{color:#86efac;border-color:rgba(34,197,94,.3);background:rgba(34,197,94,.08)}
+
+.empty{display:grid;place-items:center;gap:10px;height:100%;color:var(--muted);text-align:center;padding:40px}
+.empty.small{height:auto;padding:24px;font-size:12.5px}
+.empty-ic{font-size:42px;opacity:.6}
+
+#editor{display:flex;flex-direction:column;gap:12px;height:100%;min-height:0}
+.editor-head{display:flex;flex-direction:column;gap:8px}
+.title-input{width:100%;padding:10px 12px;font-size:17px;font-weight:700;border-radius:12px;
+  border:1px solid var(--line);background:var(--bg2);color:var(--text);font-family:inherit;outline:none}
+.title-input:focus{border-color:rgba(110,168,254,.5)}
+.meta-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.input{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);
+  color:var(--text);font-family:inherit;font-size:13px;outline:none}
+.input:focus{border-color:rgba(110,168,254,.5)}
+.status{font-size:11.5px;color:var(--muted)}
+.audio-bar{padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);
+  display:flex;flex-direction:column;gap:8px}
+.audio-bar audio{width:100%;height:38px}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:2px}
+.tab{padding:8px 14px;border:0;background:transparent;color:var(--muted);cursor:pointer;
+  font-family:inherit;font-size:13px;border-radius:10px 10px 0 0}
+.tab.active{color:var(--text);background:rgba(110,168,254,.1)}
+.tab-body{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
+.textarea{width:100%;min-height:180px;flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);
+  background:var(--bg2);color:var(--text);font-family:inherit;font-size:13.5px;line-height:1.9;
+  resize:vertical;outline:none}
+.textarea:focus{border-color:rgba(110,168,254,.5)}
+.row{display:flex;gap:8px;align-items:center}
+.row.wrap{flex-wrap:wrap}
+.row.center{justify-content:center}
+.segments{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto;padding:6px;
+  border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.15)}
+.seg{display:flex;gap:10px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;line-height:1.8}
+.seg:hover{background:rgba(110,168,254,.08)}
+.seg.active{background:rgba(110,168,254,.18)}
+.seg-time{color:var(--accent);font-variant-numeric:tabular-nums;flex-shrink:0;font-size:11.5px}
+
+.page{max-width:900px;margin:0 auto;padding:20px 16px 60px}
+.page h2{font-size:18px;margin:0 0 16px}
+.timeline{display:flex;flex-direction:column;gap:22px}
+.tl-day{position:relative;padding-inline-start:18px;border-inline-start:2px solid var(--line)}
+.tl-date{position:relative;font-weight:700;margin-bottom:10px;font-size:13.5px}
+.tl-date::before{content:"";position:absolute;inset-inline-start:-25px;top:6px;width:10px;height:10px;
+  border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2))}
+.tl-items{display:flex;flex-direction:column;gap:8px}
+.tl-item{display:flex;gap:12px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
+  background:var(--panel);cursor:pointer}
+.tl-item:hover{border-color:rgba(110,168,254,.4)}
+.tl-time{color:var(--accent);font-size:12px;font-variant-numeric:tabular-nums;flex-shrink:0}
+.tl-title{font-weight:600;font-size:13px}
+.tl-ex{color:var(--muted);font-size:12px;margin-top:4px;line-height:1.7}
+
+.card{padding:14px;border-radius:var(--radius);border:1px solid var(--line);background:var(--panel);
+  display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.card label{font-size:12.5px;color:var(--muted)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.card-title{font-weight:700;font-size:14px;color:var(--text)}
+.status-box{font-size:12px;line-height:1.7;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.2);
+  border:1px solid var(--line);color:var(--muted);word-break:break-word}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);
+  display:grid;place-items:center;z-index:50;padding:16px}
+.modal-card{width:min(520px,100%);background:var(--panel);border:1px solid var(--line);
+  border-radius:18px;padding:20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px}
+.rec-timer{font-size:34px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:1px}
+.rec-interim{min-height:44px;max-height:120px;overflow:auto;color:var(--muted);font-size:13px;
+  line-height:1.9;text-align:center;padding:8px;border-radius:10px;background:var(--bg2);
+  border:1px solid var(--line)}
+
+.toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,20px);background:var(--panel2);
+  border:1px solid var(--line);padding:10px 18px;border-radius:12px;font-size:13px;opacity:0;
+  pointer-events:none;transition:.25s;z-index:100;box-shadow:var(--shadow);max-width:80vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:900px){
+  #app{flex-direction:column}
+  .sidebar{width:100%;flex:0 0 auto;flex-direction:row;align-items:center;gap:6px;padding:8px 10px;
+    border-inline-end:0;border-bottom:1px solid var(--line);overflow-x:auto}
+  .brand{padding:0 6px}
+  .brand span:last-child{display:none}
+  .nav-btn{width:auto;white-space:nowrap}
+  .spacer,.hint{display:none}
+  .split{grid-template-columns:1fr;grid-template-rows:auto 1fr;padding:10px}
+  .list-panel{max-height:38vh}
+  .search{width:140px}
+  .topbar{padding:10px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="logo">🎙️</span><span>VoiceNotes</span></div>
+    <button class="nav-btn active" data-view="notes">📝 یادداشت‌ها</button>
+    <button class="nav-btn" data-view="timeline">🗓️ وقایع روز</button>
+    <button class="nav-btn" data-view="settings">⚙️ تنظیمات</button>
+    <div class="spacer"></div>
+    <div class="hint">همه داده‌ها روی دستگاه شما ذخیره می‌شوند.</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="btn primary" id="btnNew">● ضبط جدید</button>
+      <label class="btn" for="fileInput">⬆️ آپلود فایل</label>
+      <input id="fileInput" type="file" accept="audio/*,video/*" hidden />
+      <div class="grow"></div>
+      <input id="searchInput" class="search" placeholder="جستجو…" />
+    </header>
+
+    <div class="content">
+      <section id="view-notes" class="view">
+        <div class="split">
+          <div class="panel list-panel">
+            <div class="chips" id="tagFilter"></div>
+            <div class="note-list" id="noteList"></div>
+          </div>
+
+          <div class="panel editor-panel">
+            <div class="empty" id="emptyState">
+              <div class="empty-ic">🎧</div>
+              <p>یادداشتی انتخاب کنید یا یک ضبط جدید شروع کنید.</p>
+            </div>
+
+            <div id="editor" hidden>
+              <div class="editor-head">
+                <input id="noteTitle" class="title-input" placeholder="عنوان یادداشت" />
+                <div class="meta-row">
+                  <select id="noteType" class="input">
+                    <option value="note">یادداشت</option>
+                    <option value="meeting">جلسه</option>
+                    <option value="interview">مصاحبه</option>
+                    <option value="idea">ایده</option>
+                    <option value="study">مطالعه</option>
+                  </select>
+                  <input id="noteTags" class="input" placeholder="برچسب‌ها (با کاما)" />
+                  <span class="status" id="noteStatus"></span>
+                  <div class="grow"></div>
+                  <button class="btn" id="btnSave">ذخیره</button>
+                  <button class="btn danger" id="btnDelete">حذف</button>
+                </div>
+              </div>
+
+              <div class="audio-bar" id="audioBar" hidden>
+                <audio id="audioPlayer" controls></audio>
+                <div class="row wrap">
+                  <button class="btn primary" id="btnRetranscribe">🎯 رونویسی مجدد</button>
+                  <span class="status" id="transcribeStatus"></span>
+                </div>
+              </div>
+
+              <div class="tabs">
+                <button class="tab active" data-tab="transcript">رونویسی</button>
+                <button class="tab" data-tab="summary">خلاصه</button>
+                <button class="tab" data-tab="export">خروجی</button>
+              </div>
+
+              <div class="tab-body" id="tab-transcript">
+                <textarea id="noteTranscript" class="textarea" placeholder="متن رونویسی…"></textarea>
+                <div class="segments" id="segments"></div>
+              </div>
+
+              <div class="tab-body" id="tab-summary" hidden>
+                <div class="row wrap">
+                  <select id="summaryTemplate" class="input">
+                    <option value="short">خلاصه کوتاه</option>
+                    <option value="meeting">خلاصه جلسه</option>
+                    <option value="actions">اقدامات و تصمیم‌ها</option>
+                  </select>
+                  <button class="btn primary" id="btnSummarize">تولید خلاصه</button>
+                </div>
+                <textarea id="noteSummary" class="textarea" placeholder="خلاصه…"></textarea>
+              </div>
+
+              <div class="tab-body" id="tab-export" hidden>
+                <div class="row wrap">
+                  <button class="btn" data-export="md">Markdown</button>
+                  <button class="btn" data-export="txt">TXT</button>
+                  <button class="btn" data-export="doc">Word (.doc)</button>
+                  <button class="btn" data-export="pdf">PDF (چاپ)</button>
+                </div>
+                <div class="hint">Word به‌صورت فایل سازگار با Word ذخیره می‌شود. برای PDF از پنجره چاپ «Save as PDF» را بزنید.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-timeline" class="view" hidden>
+        <div class="page">
+          <h2>وقایع روز</h2>
+          <div id="timeline" class="timeline"></div>
+        </div>
+      </section>
+
+      <section id="view-settings" class="view" hidden>
+        <div class="page">
+          <h2>تنظیمات موتورهای هوش مصنوعی</h2>
+
+          <!-- Whisper / Speech to text -->
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">🎙️ ۱) رونویسی صدا (Whisper)</span>
+              <button class="btn" id="btnTestWhisper">تست مدل مرورگر</button>
+            </div>
+            <label>موتور رونویسی</label>
+            <select id="setTranscribeMode" class="input">
+              <option value="browser">فقط مدل مرورگر (آفلاین/بدون سرور)</option>
+              <option value="auto">خودکار: سرور Whisper → در صورت خطا مدل مرورگر</option>
+              <option value="server">فقط سرور Whisper</option>
+            </select>
+
+            <label>مدل Whisper در مرورگر (Transformers.js)</label>
+            <select id="setWhisperModel" class="input">
+              <option value="Xenova/whisper-tiny">whisper-tiny (سریع، مناسب تست)</option>
+              <option value="Xenova/whisper-base">whisper-base (پیشنهادی موبایل)</option>
+              <option value="Xenova/whisper-small">whisper-small (دقیق‌تر، سنگین برای موبایل)</option>
+            </select>
+            <div class="status-box" id="statusWhisper">آماده تست</div>
+
+            <label>آدرس سرور Whisper (اختیاری)</label>
+            <input id="setTranscribe" class="input" placeholder="http://localhost:8000/api/transcribe" />
+            <div class="hint">اگر روی گوشی هستید و سرور روی کامپیوتر است، localhost کار نمی‌کند؛ باید IP کامپیوتر در وای‌فای یا آدرس تونل HTTPS وارد شود.</div>
+          </div>
+
+          <!-- Ollama -->
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">🧠 ۲) Ollama (مدل محلی خلاصه‌سازی)</span>
+              <button class="btn" id="btnTestOllama">تست اتصال Ollama</button>
+            </div>
+            <label>آدرس Ollama</label>
+            <input id="setOllama" class="input" placeholder="http://localhost:11434" />
+            <label>مدل Ollama</label>
+            <input id="setOllamaModel" class="input" placeholder="qwen2.5:7b" />
+            <div class="status-box" id="statusOllama">آماده تست — برای فعال‌سازی روی کامپیوتر دستور <code>OLLAMA_ORIGINS="*" ollama serve</code> را اجرا کنید و مدل را pull کنید.</div>
+          </div>
+
+          <!-- OpenAI / GPT -->
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">🤖 ۳) GPT / OpenAI-Compatible</span>
+              <button class="btn" id="btnTestGpt">تست اتصال GPT</button>
+            </div>
+            <label>Base URL (OpenAI یا سازگار: DeepSeek/OpenRouter)</label>
+            <input id="setOpenaiBase" class="input" placeholder="https://api.openai.com/v1" />
+            <label>API Key</label>
+            <input id="setOpenaiKey" class="input" type="password" placeholder="sk-..." />
+            <label>مدل</label>
+            <input id="setOpenaiModel" class="input" placeholder="gpt-4o-mini" />
+            <div class="status-box" id="statusGpt">آماده تست — کلید واقعی را وارد کنید.</div>
+          </div>
+
+          <!-- Summary engine priority -->
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">⚙️ اولویت خلاصه‌سازی</span>
+            </div>
+            <label>موتور خلاصه‌سازی</label>
+            <select id="setSummaryMode" class="input">
+              <option value="auto">خودکار: Ollama → GPT → خلاصه محلی</option>
+              <option value="ollama">Ollama</option>
+              <option value="openai">GPT / OpenAI</option>
+              <option value="local">فقط خلاصه محلی (بدون اینترنت)</option>
+            </select>
+          </div>
+
+          <div class="row wrap">
+            <button class="btn primary" id="btnSaveSettings">ذخیره تنظیمات</button>
+            <button class="btn" id="btnSaveAndTest">ذخیره و تست هر سه</button>
+            <button class="btn danger" id="btnReset">پاک کردن همه داده‌ها</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="modal" id="recModal" hidden>
+  <div class="modal-card">
+    <h3 style="margin:0;text-align:center">ضبط صدا</h3>
+    <div class="rec-timer" id="recTimer">00:00</div>
+    <div class="rec-interim" id="recInterim">برای شروع ضبط، دکمه زیر را بزنید.</div>
+    <div class="row center">
+      <button class="btn primary" id="btnRecStart">شروع ضبط</button>
+      <button class="btn danger" id="btnRecStop" disabled>توقف و ذخیره</button>
+      <button class="btn ghost" id="btnRecClose">بستن</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(function(){
+'use strict';
+
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.prototype.slice.call(r.querySelectorAll(s));
+const uid = () => 'n_' + Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+
+const escapeHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+));
+const fmtMs = (ms) => {
+  ms = Math.max(0, ms|0);
+  const s = Math.floor(ms/1000), m = Math.floor(s/60), ss = s%60;
+  return (m<10?'0':'') + m + ':' + (ss<10?'0':'') + ss;
+};
+const fmtDate = (d) => {
+  try { return new Intl.DateTimeFormat('fa-IR',{year:'numeric',month:'long',day:'numeric'}).format(new Date(d)); }
+  catch(e){ return new Date(d).toLocaleDateString(); }
+};
+const fmtTime = (d) => {
+  try { return new Intl.DateTimeFormat('fa-IR',{hour:'2-digit',minute:'2-digit'}).format(new Date(d)); }
+  catch(e){ return new Date(d).toLocaleTimeString(); }
+};
+
+function normalizeText(s){
+  return String(s == null ? '' : s)
+    .replace(/[\u064A\u0649]/g, 'ی')
+    .replace(/\u0643/g, 'ک')
+    .replace(/[\u0623\u0625\u0622]/g, 'ا')
+    .replace(/\u0629/g, 'ه')
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\u200c/g, ' ')
+    .replace(/[ \t]+/g, ' ');
+}
+function normalizeSearch(s){
+  return normalizeText(s).toLowerCase().replace(/[\u200e\u200f]/g,'').replace(/\s+/g,' ').trim();
+}
+function debounce(fn, ms){
+  ms = ms || 300;
+  let t;
+  return function(){
+    const args = arguments, self = this;
+    clearTimeout(t);
+    t = setTimeout(function(){ fn.apply(self, args); }, ms);
+  };
+}
+function download(filename, content, mime){
+  const blob = content instanceof Blob ? content : new Blob([content], {type: mime || 'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 3000);
+}
+let toastTimer;
+function toast(msg){
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.classList.remove('show'); }, 3500);
+}
+
+/* ضد توهم و تکرار Whisper */
+function collapseRepetitions(text){
+  if(!text) return text;
+  let out = String(text);
+  // تکرار عبارت ۱ تا ۳ کلمه‌ای پشت سر هم با ویرگول/فاصله
+  out = out.replace(/(\b[\p{L}\p{N}]+(?:\s+[\p{L}\p{N}]+){0,2}\b)(?:[\s,،.؛;]+?\1){2,}/gu, '$1');
+  // تکرار تک‌کلمه‌ای زیاد مثل "سال، سال، سال"
+  out = out.replace(/([\p{L}\p{N}]+)(?:[\s,،.]+?\1){2,}/gu, '$1');
+  return out.replace(/[ \t]+/g, ' ').trim();
+}
+
+function isMeaningfulText(text){
+  const t = normalizeText(text).replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
+  if(t.length < 2) return false;
+  const words = t.split(/\s+/);
+  const uniq = new Set(words);
+  if(words.length >= 8 && uniq.size <= 2) return false;
+  return true;
+}
+
+/* IndexedDB */
+let dbPromise = null;
+function db(){
+  if(!dbPromise){
+    dbPromise = new Promise(function(res, rej){
+      const r = indexedDB.open('vn-db', 1);
+      r.onupgradeneeded = function(){ r.result.createObjectStore('audio'); };
+      r.onsuccess = function(){ res(r.result); };
+      r.onerror = function(){ rej(r.error); };
+    });
+  }
+  return dbPromise;
+}
+async function idbPut(k, v){
+  const d = await db();
+  return new Promise(function(res, rej){
+    const tx = d.transaction('audio','readwrite');
+    tx.objectStore('audio').put(v, k);
+    tx.oncomplete = function(){ res(); };
+    tx.onerror = function(){ rej(tx.error); };
+  });
+}
+async function idbGet(k){
+  const d = await db();
+  return new Promise(function(res, rej){
+    const tx = d.transaction('audio','readonly');
+    const rq = tx.objectStore('audio').get(k);
+    rq.onsuccess = function(){ res(rq.result); };
+    rq.onerror = function(){ rej(rq.error); };
+  });
+}
+async function idbDel(k){
+  const d = await db();
+  return new Promise(function(res, rej){
+    const tx = d.transaction('audio','readwrite');
+    tx.objectStore('audio').delete(k);
+    tx.oncomplete = function(){ res(); };
+    tx.onerror = function(){ rej(tx.error); };
+  });
+}
+
+/* State */
+const DEFAULT_SETTINGS = {
+  lang: 'fa-IR',
+  transcribeMode: 'browser',
+  whisperModel: 'Xenova/whisper-base',
+  transcribeUrl: '',
+  summaryMode: 'auto',
+  ollamaUrl: '',
+  ollamaModel: 'qwen2.5:7b',
+  openaiBaseUrl: 'https://api.openai.com/v1',
+  openaiKey: '',
+  openaiModel: 'gpt-4o-mini'
+};
+const state = {
+  notes: [],
+  currentId: null,
+  view: 'notes',
+  query: '',
+  activeTag: null,
+  settings: Object.assign({}, DEFAULT_SETTINGS)
+};
+function loadAll(){
+  try { state.notes = JSON.parse(localStorage.getItem('vn.notes') || '[]'); } catch(e){ state.notes = []; }
+  try {
+    const s = JSON.parse(localStorage.getItem('vn.settings') || '{}');
+    state.settings = Object.assign({}, DEFAULT_SETTINGS, s);
+  } catch(e){ state.settings = Object.assign({}, DEFAULT_SETTINGS); }
+}
+function saveNotes(){ localStorage.setItem('vn.notes', JSON.stringify(state.notes)); }
+function saveSettings(){ localStorage.setItem('vn.settings', JSON.stringify(state.settings)); }
+function current(){ return state.notes.find(function(n){ return n.id === state.currentId; }) || null; }
+
+function createNote(partial){
+  const now = new Date().toISOString();
+  const note = Object.assign({
+    id: uid(),
+    title: 'یادداشت بدون عنوان',
+    type: 'note',
+    tags: [],
+    transcript: '',
+    segments: [],
+    summary: '',
+    summaryTemplate: 'short',
+    audioId: null,
+    sourceName: '',
+    status: 'ready',
+    createdAt: now,
+    updatedAt: now
+  }, partial);
+  state.notes.unshift(note);
+  return note;
+}
+const statusLabel = function(s){
+  return ({ ready:'آماده', uploaded:'در انتظار رونویسی', transcribing:'در حال رونویسی',
+            error:'خطا', recording:'ضبط' })[s] || s || '';
+};
+
+/* Recording */
+const rec = {
+  active: false, media: null, chunks: [], stream: null,
+  startTs: 0, timer: null, recognition: null,
+  segments: [], lastEnd: 0, interimText: '', srError: null
+};
+
+function openRecModal(){
+  $('#recModal').hidden = false;
+  $('#recTimer').textContent = '00:00';
+  $('#recInterim').textContent = 'برای شروع ضبط، دکمه زیر را بزنید.';
+  $('#btnRecStart').disabled = false;
+  $('#btnRecStop').disabled = true;
+}
+
+async function startRecording(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    return toast('مرورگر از ضبط صدا پشتیبانی نمی‌کند');
+  }
+  try {
+    rec.stream = await navigator.mediaDevices.getUserMedia({audio:true});
+  } catch(e){
+    return toast('دسترسی به میکروفون داده نشد');
+  }
+
+  rec.chunks = [];
+  rec.segments = [];
+  rec.lastEnd = 0;
+  rec.interimText = '';
+  rec.srError = null;
+
+  let mime = 'audio/webm';
+  if(typeof MediaRecorder.isTypeSupported === 'function'){
+    if(MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
+    else if(MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
+    else if(MediaRecorder.isTypeSupported('audio/ogg')) mime = 'audio/ogg';
+  }
+
+  rec.media = new MediaRecorder(rec.stream, {mimeType: mime});
+  rec.media.ondataavailable = function(e){ if(e.data && e.data.size) rec.chunks.push(e.data); };
+  rec.media.start(500);
+  rec.startTs = Date.now();
+  rec.active = true;
+
+  rec.timer = setInterval(function(){
+    $('#recTimer').textContent = fmtMs(Date.now() - rec.startTs);
+  }, 200);
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(SR){
+    try {
+      const r = new SR();
+      r.lang = state.settings.lang || 'fa-IR';
+      r.continuous = true;
+      r.interimResults = true;
+      r.onresult = function(ev){
+        let interim = '';
+        for(let i = ev.resultIndex; i < ev.results.length; i++){
+          const res = ev.results[i];
+          const txt = res[0].transcript.trim();
+          if(res.isFinal){
+            if(txt){
+              const end = Date.now() - rec.startTs;
+              rec.segments.push({
+                start: rec.lastEnd,
+                end: Math.max(end, rec.lastEnd + 1),
+                text: normalizeText(txt)
+              });
+              rec.lastEnd = end;
+              rec.interimText = '';
+            }
+          } else {
+            interim += txt;
+          }
+        }
+        if(interim) rec.interimText = interim;
+        $('#recInterim').textContent = rec.interimText || rec.segments.map(s=>s.text).join(' ');
+      };
+      r.onerror = function(e){
+        rec.srError = e.error || 'speech-recognition-error';
+        $('#recInterim').textContent = 'تشخیص گفتار مرورگر در دسترس نیست (' + rec.srError + ')؛ پس از توقف، Whisper اجرا می‌شود.';
+      };
+      r.onend = function(){
+        if(rec.active){ try { r.start(); } catch(e){} }
+      };
+      r.start();
+      rec.recognition = r;
+    } catch(e){
+      rec.srError = String(e);
+      $('#recInterim').textContent = 'SpeechRecognition راه‌اندازی نشد؛ پس از توقف Whisper اجرا می‌شود.';
+    }
+  } else {
+    rec.srError = 'not-supported';
+    $('#recInterim').textContent = 'مرورگر SpeechRecognition ندارد؛ پس از توقف، Whisper در مرورگر اجرا می‌شود.';
+  }
+
+  $('#btnRecStart').disabled = true;
+  $('#btnRecStop').disabled = false;
+}
+
+async function stopRecording(){
+  if(!rec.active) return;
+  rec.active = false;
+  clearInterval(rec.timer);
+
+  try {
+    if(rec.recognition){
+      rec.recognition.onend = null;
+      rec.recognition.stop();
+    }
+  } catch(e){}
+  rec.recognition = null;
+
+  await new Promise(function(res){
+    if(!rec.media || rec.media.state === 'inactive'){ res(); return; }
+    rec.media.onstop = function(){ res(); };
+    try { rec.media.stop(); } catch(e){ res(); }
+  });
+
+  if(rec.stream && rec.stream.getTracks){
+    rec.stream.getTracks().forEach(function(t){ t.stop(); });
+  }
+
+  if(rec.interimText && rec.interimText.trim()){
+    const end = Date.now() - rec.startTs;
+    rec.segments.push({
+      start: rec.lastEnd,
+      end: Math.max(end, rec.lastEnd + 1),
+      text: normalizeText(rec.interimText.trim())
+    });
+  }
+
+  const mime = (rec.media && rec.media.mimeType) || 'audio/webm';
+  const blob = new Blob(rec.chunks, {type: mime});
+  rec.chunks = [];
+
+  const note = createNote({
+    title: 'ضبط ' + fmtDate(Date.now()) + ' ' + fmtTime(Date.now()),
+    type: 'note',
+    transcript: collapseRepetitions(rec.segments.map(function(s){ return s.text; }).join(' ').trim()),
+    segments: rec.segments.slice(),
+    sourceName: 'recording.' + (mime.indexOf('mp4') !== -1 ? 'm4a' : 'webm')
+  });
+  note.audioId = note.id;
+  note.status = note.transcript ? 'ready' : 'uploaded';
+
+  try { await idbPut(note.id, blob); } catch(e){ console.warn(e); }
+
+  saveNotes();
+  $('#recModal').hidden = true;
+  renderList();
+  selectNote(note.id);
+
+  if(!note.transcript || !isMeaningfulText(note.transcript)){
+    toast('در حال رونویسی با Whisper…');
+    transcribeNote(note, blob);
+  } else {
+    toast('یادداشت ذخیره شد');
+  }
+}
+
+/* Upload */
+async function handleFiles(files){
+  for(let i = 0; i < files.length; i++){
+    const file = files[i];
+    const base = (file.name || 'audio').replace(/\.[^.]+$/, '') || 'فایل صوتی';
+    const note = createNote({
+      title: base,
+      type: 'note',
+      sourceName: file.name || 'audio.webm',
+      status: 'uploaded'
+    });
+    note.audioId = note.id;
+    try { await idbPut(note.id, file); } catch(e){ console.warn(e); }
+
+    saveNotes();
+    renderList();
+    selectNote(note.id);
+    transcribeNote(note, file);
+  }
+}
+
+async function transcribeNote(note, blob){
+  const mode = state.settings.transcribeMode || 'browser';
+  if(mode === 'server' || (mode === 'auto' && state.settings.transcribeUrl)){
+    const ok = await transcribeViaApi(note, blob);
+    if(ok) return;
+    toast('سرور Whisper جواب نداد؛ مدل مرورگر اجرا می‌شود');
+  }
+  await transcribeLocalWhisper(note, blob);
+}
+
+/* Whisper API server */
+async function transcribeViaApi(note, file){
+  if(!state.settings.transcribeUrl) return false;
+  note.status = 'transcribing';
+  saveNotes(); renderList();
+  if(state.currentId === note.id){
+    $('#noteStatus').textContent = statusLabel(note.status);
+    const st = $('#transcribeStatus');
+    if(st) st.textContent = 'ارسال به سرور Whisper…';
+  }
+
+  try {
+    const fd = new FormData();
+    fd.append('file', file, note.sourceName || 'audio.webm');
+    const r = await fetch(state.settings.transcribeUrl, {method:'POST', body: fd});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+
+    const toMs = function(v){
+      if(v == null) return 0;
+      return v < 1000 ? Math.round(v * 1000) : Math.round(v);
+    };
+    let segs = [];
+    if(Array.isArray(j.segments)){
+      segs = j.segments.map(function(s){
+        return {
+          start: toMs(s.start != null ? s.start : s.start_ms),
+          end: toMs(s.end != null ? s.end : s.end_ms),
+          text: normalizeText(s.text || s.transcript || '')
+        };
+      }).filter(function(s){ return s.text; });
+    }
+    if(!segs.length && (j.text || j.transcript)){
+      segs = [{ start: 0, end: 0, text: normalizeText(j.text || j.transcript) }];
+    }
+
+    const cleaned = collapseRepetitions(segs.map(function(s){ return s.text; }).join(' '));
+    if(!isMeaningfulText(cleaned)) throw new Error('خروجی نامعتبر');
+
+    note.segments = segs;
+    note.transcript = cleaned;
+    note.status = 'ready';
+    delete note.error;
+    note.updatedAt = new Date().toISOString();
+    saveNotes();
+    renderList();
+    if(state.currentId === note.id) selectNote(note.id);
+    return true;
+  } catch(e){
+    console.warn('API transcribe failed:', e);
+    note.error = String(e && e.message ? e.message : e);
+    return false;
+  }
+}
+
+/* ===== Whisper در مرورگر ===== */
+let transformersLoading = null;
+async function loadTransformers(){
+  if(window.__transformers) return window.__transformers;
+  if(!transformersLoading){
+    transformersLoading = import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2').then(function(mod){
+      window.__transformers = mod;
+      return mod;
+    });
+  }
+  return transformersLoading;
+}
+
+let asrPipeline = null;
+let asrModelId = null;
+async function getWhisperPipeline(modelId){
+  const mod = await loadTransformers();
+  if(asrPipeline && asrModelId === modelId) return asrPipeline;
+
+  asrPipeline = await mod.pipeline('automatic-speech-recognition', modelId, {
+    quantized: true,
+    progress_callback: function(p){
+      if(p && p.status === 'progress' && p.file && p.loaded && p.total){
+        const pct = Math.round((p.loaded / p.total) * 100);
+        const st = $('#transcribeStatus');
+        if(st) st.textContent = 'دانلود مدل ' + modelId.split('/').pop() + ': ' + pct + '%';
+      }
+    }
+  });
+  asrModelId = modelId;
+  return asrPipeline;
+}
+
+async function blobToMono16k(blob){
+  const arrayBuffer = await blob.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  let audioBuf;
+  try {
+    audioBuf = await ctx.decodeAudioData(arrayBuffer.slice(0));
+  } catch(e){
+    try { ctx.close(); } catch(_){}
+    throw new Error('دیکد کردن فرمت صدا در مرورگر ممکن نشد');
+  }
+  try { ctx.close(); } catch(_){}
+
+  const targetSR = 16000;
+  const duration = Math.max(0.1, audioBuf.duration);
+  const OfflineAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const offline = new OfflineAC(1, Math.ceil(duration * targetSR), targetSR);
+  const src = offline.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(offline.destination);
+  src.start(0);
+  const rendered = await offline.startRendering();
+  return rendered.getChannelData(0);
+}
+
+async function transcribeLocalWhisper(note, blob){
+  note.status = 'transcribing';
+  saveNotes(); renderList();
+  const st = $('#transcribeStatus');
+  if(state.currentId === note.id && st) st.textContent = 'در حال آماده‌سازی Whisper…';
+  if(state.currentId === note.id) $('#noteStatus').textContent = statusLabel(note.status);
+
+  try {
+    const audio = await blobToMono16k(blob);
+
+    if(state.currentId === note.id && st) st.textContent = 'بارگذاری/کش مدل Whisper…';
+    const modelId = state.settings.whisperModel || 'Xenova/whisper-base';
+    const pipe = await getWhisperPipeline(modelId);
+
+    if(state.currentId === note.id && st) st.textContent = 'در حال رونویسی…';
+    const lang = (state.settings.lang || 'fa-IR').startsWith('fa') ? 'persian' : 'english';
+
+    const output = await pipe(audio, {
+      language: lang,
+      task: 'transcribe',
+      return_timestamps: true,
+      chunk_length_s: 30,
+      stride_length_s: 5,
+      no_repeat_ngram_size: 3,
+      repetition_penalty: 1.25,
+      condition_on_previous_text: false,
+      temperature: 0
+    });
+
+    let segs = [];
+    if(output && Array.isArray(output.chunks) && output.chunks.length){
+      segs = output.chunks.map(function(c){
+        const ts = c.timestamp || [0, 0];
+        return {
+          start: Math.round((ts[0] || 0) * 1000),
+          end: Math.round((ts[1] || ts[0] || 0) * 1000),
+          text: normalizeText((c.text || '').trim())
+        };
+      }).filter(function(s){ return s.text; });
+    }
+
+    let fullText = collapseRepetitions(normalizeText((output && output.text ? output.text : '').trim()));
+    segs = segs.map(function(s){
+      return Object.assign({}, s, {text: collapseRepetitions(s.text)});
+    }).filter(function(s){ return s.text; });
+
+    if(!fullText && segs.length){
+      fullText = collapseRepetitions(segs.map(function(s){ return s.text; }).join(' '));
+    }
+
+    if(!isMeaningfulText(fullText)){
+      throw new Error('متن قابل‌اعتمادی تشخیص داده نشد (مدل base/small را امتحان کنید)');
+    }
+
+    if(!segs.length){
+      segs = [{ start: 0, end: 0, text: fullText }];
+    }
+
+    note.segments = segs;
+    note.transcript = fullText;
+    note.status = 'ready';
+    delete note.error;
+  } catch(e){
+    console.warn('local whisper failed:', e);
+    note.status = 'error';
+    note.error = String(e && e.message ? e.message : e);
+    toast('خطا در Whisper مرورگر: ' + note.error);
+  }
+
+  note.updatedAt = new Date().toISOString();
+  saveNotes();
+  renderList();
+  if(state.currentId === note.id){
+    selectNote(note.id);
+    if(st) st.textContent = note.status === 'ready' ? 'رونویسی انجام شد' : (note.error || '');
+  }
+}
+
+/* Rendering */
+function noteHaystack(n){
+  return normalizeSearch([n.title, n.transcript, n.summary, (n.tags||[]).join(' ')].join(' '));
+}
+function filteredNotes(){
+  const q = normalizeSearch(state.query);
+  let list = state.notes.slice();
+  if(state.activeTag){
+    list = list.filter(function(n){ return (n.tags||[]).indexOf(state.activeTag) !== -1; });
+  }
+  if(q){
+    list = list.filter(function(n){ return noteHaystack(n).indexOf(q) !== -1; });
+  }
+  list.sort(function(a,b){ return new Date(b.createdAt) - new Date(a.createdAt); });
+  return list;
+}
+function renderList(){
+  const list = filteredNotes();
+  const el = $('#noteList');
+
+  if(!list.length){
+    el.innerHTML = '<div class="empty small">یادداشتی یافت نشد.</div>';
+  } else {
+    el.innerHTML = list.map(function(n){
+      const excerpt = (n.transcript || n.summary || '').slice(0, 110);
+      const tags = (n.tags||[]).map(function(t){
+        return '<span class="tag">' + escapeHtml(t) + '</span>';
+      }).join('');
+      return '<div class="note-card' + (n.id === state.currentId ? ' active' : '') + '" data-id="' + n.id + '">' +
+        '<div class="nc-top">' +
+          '<span class="nc-title">' + escapeHtml(n.title || 'بدون عنوان') + '</span>' +
+          '<span class="nc-date">' + fmtDate(n.createdAt) + '</span>' +
+        '</div>' +
+        '<div class="nc-excerpt">' + (escapeHtml(excerpt) || '<span style="opacity:.6">بدون متن</span>') + '</div>' +
+        '<div class="nc-bottom">' + tags +
+          '<span class="badge ' + escapeHtml(n.status || '') + '">' + escapeHtml(statusLabel(n.status)) + '</span>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    $$('.note-card', el).forEach(function(c){
+      c.onclick = function(){ selectNote(c.dataset.id); };
+    });
+  }
+
+  renderTagChips();
+  const n = current();
+  if(n) $('#noteStatus').textContent = statusLabel(n.status);
+}
+function renderTagChips(){
+  const counts = new Map();
+  state.notes.forEach(function(n){
+    (n.tags||[]).forEach(function(t){ counts.set(t, (counts.get(t)||0) + 1); });
+  });
+  const el = $('#tagFilter');
+  if(!counts.size){ el.innerHTML = ''; return; }
+
+  const entries = Array.from(counts.entries()).sort(function(a,b){ return b[1]-a[1]; });
+  let html = '<button class="chip' + (!state.activeTag ? ' active' : '') + '" data-tag="">همه</button>';
+  html += entries.map(function(pair){
+    const t = pair[0], c = pair[1];
+    return '<button class="chip' + (state.activeTag === t ? ' active' : '') + '" data-tag="' + escapeHtml(t) + '">' +
+      escapeHtml(t) + ' <b>' + c + '</b></button>';
+  }).join('');
+  el.innerHTML = html;
+
+  $$('.chip', el).forEach(function(c){
+    c.onclick = function(){ state.activeTag = c.dataset.tag || null; renderList(); };
+  });
+}
+function renderSegments(note){
+  const el = $('#segments');
+  const segs = note.segments || [];
+  if(!segs.length){ el.innerHTML = ''; return; }
+
+  el.innerHTML = segs.map(function(s, i){
+    return '<div class="seg" data-i="' + i + '" data-start="' + (s.start|0) + '">' +
+      '<span class="seg-time">' + fmtMs(s.start) + '</span>' +
+      '<span class="seg-text">' + escapeHtml(s.text) + '</span>' +
+    '</div>';
+  }).join('');
+
+  $$('.seg', el).forEach(function(d){
+    d.onclick = function(){
+      const player = $('#audioPlayer');
+      if(!player.getAttribute('src')) return;
+      player.currentTime = (+d.dataset.start) / 1000;
+      try { player.play(); } catch(e){}
+      $$('.seg', el).forEach(function(x){ x.classList.remove('active'); });
+      d.classList.add('active');
+    };
+  });
+}
+
+let currentAudioUrl = null;
+async function loadAudio(note){
+  const bar = $('#audioBar');
+  const player = $('#audioPlayer');
+  const st = $('#transcribeStatus');
+  if(st) st.textContent = '';
+
+  if(currentAudioUrl){ URL.revokeObjectURL(currentAudioUrl); currentAudioUrl = null; }
+  try { player.pause(); } catch(e){}
+  player.removeAttribute('src');
+  try { player.load(); } catch(e){}
+  bar.hidden = true;
+
+  if(!note || !note.audioId) return;
+
+  try {
+    const blob = await idbGet(note.audioId);
+    if(!blob) return;
+    currentAudioUrl = URL.createObjectURL(blob);
+    player.src = currentAudioUrl;
+    bar.hidden = false;
+  } catch(e){
+    console.warn('loadAudio failed', e);
+  }
+}
+
+function selectNote(id){
+  state.currentId = id || null;
+  const note = current();
+
+  $('#emptyState').hidden = !!note;
+  $('#editor').hidden = !note;
+
+  if(note){
+    $('#noteTitle').value = note.title || '';
+    $('#noteType').value = note.type || 'note';
+    $('#noteTags').value = (note.tags||[]).join(', ');
+    $('#noteTranscript').value = note.transcript || '';
+    $('#noteSummary').value = note.summary || '';
+    $('#summaryTemplate').value = note.summaryTemplate || 'short';
+    $('#noteStatus').textContent = statusLabel(note.status);
+    renderSegments(note);
+    loadAudio(note);
+  } else {
+    loadAudio(null);
+  }
+  renderList();
+}
+
+function renderTimeline(){
+  const groups = new Map();
+  state.notes.slice().sort(function(a,b){
+    return new Date(a.createdAt) - new Date(b.createdAt);
+  }).forEach(function(n){
+    const key = new Date(n.createdAt).toISOString().slice(0,10);
+    if(!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(n);
+  });
+
+  const el = $('#timeline');
+  if(!groups.size){
+    el.innerHTML = '<div class="empty small">هنوز یادداشتی ثبت نشده.</div>';
+    return;
+  }
+
+  const keys = Array.from(groups.keys()).sort().reverse();
+  el.innerHTML = keys.map(function(k){
+    const items = groups.get(k).map(function(n){
+      return '<div class="tl-item" data-id="' + n.id + '">' +
+        '<div class="tl-time">' + fmtTime(n.createdAt) + '</div>' +
+        '<div class="tl-body">' +
+          '<div class="tl-title">' + escapeHtml(n.title || 'بدون عنوان') + '</div>' +
+          '<div class="tl-ex">' + escapeHtml((n.transcript || n.summary || '').slice(0, 120)) + '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="tl-day">' +
+      '<div class="tl-date">' + fmtDate(k) + '</div>' +
+      '<div class="tl-items">' + items + '</div>' +
+    '</div>';
+  }).join('');
+
+  $$('.tl-item', el).forEach(function(d){
+    d.onclick = function(){ switchView('notes'); selectNote(d.dataset.id); };
+  });
+}
+
+function switchView(v){
+  state.view = v;
+  $$('.nav-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.view === v); });
+  $('#view-notes').hidden = v !== 'notes';
+  $('#view-timeline').hidden = v !== 'timeline';
+  $('#view-settings').hidden = v !== 'settings';
+  if(v === 'timeline') renderTimeline();
+  if(v === 'settings') fillSettings();
+}
+function switchTab(name){
+  $$('.tab').forEach(function(x){ x.classList.toggle('active', x.dataset.tab === name); });
+  ['transcript','summary','export'].forEach(function(n){
+    const el = $('#tab-' + n);
+    if(el) el.hidden = (n !== name);
+  });
+}
+
+/* Summarization */
+const STOP = new Set(('و در به از که این آن با برای را می شود شد است بود بر تا هم نیز یا اگر اما ولی هر ' +
+  'یک دو سه من تو او ما شما آنها خود چه چون پس همه بعد قبل روی زیر بین طی بدون دارد دارند کرد کردند ' +
+  'کند کنیم کنید می‌رود می‌شود شده بودن های ها ای ی نه بله خیلی بیشتر کمتر الان حالا اینجا آنجا همین ' +
+  'همان دیگر باید آن‌ها این‌ها').split(/\s+/));
+
+function splitSentences(text){
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if(!t) return [];
+  let parts = t.split(/(?<=[.!?؟؛;])\s+/).map(function(s){ return s.trim(); }).filter(Boolean);
+  if(parts.length < 2 && t.length > 220){
+    parts = t.split(/(?<=[،,])\s+/).map(function(s){ return s.trim(); }).filter(Boolean);
+  }
+  if(parts.length === 1 && t.length > 400){
+    const out = [];
+    for(let i = 0; i < t.length; i += 200) out.push(t.slice(i, i + 200));
+    parts = out;
+  }
+  return parts;
+}
+function scoreSentences(sentences){
+  const freq = Object.create(null);
+  sentences.forEach(function(s){
+    normalizeText(s).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).forEach(function(w){
+      w = w.trim();
+      if(w.length < 3 || STOP.has(w)) return;
+      freq[w] = (freq[w] || 0) + 1;
+    });
+  });
+  let maxFreq = 1;
+  for(const k in freq){ if(freq[k] > maxFreq) maxFreq = freq[k]; }
+  return sentences.map(function(s, i){
+    const words = normalizeText(s).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+    let sc = 0;
+    words.forEach(function(w){
+      if(freq[w] && !STOP.has(w)) sc += freq[w] / maxFreq;
+    });
+    sc = sc / Math.sqrt(Math.max(4, words.length));
+    if(i === 0) sc *= 1.25;
+    if(i === sentences.length - 1) sc *= 1.1;
+    return { s: s, i: i, sc: sc };
+  });
+}
+function localSummarize(text, tpl){
+  const sents = splitSentences(text);
+  if(!sents.length) return '';
+  if(tpl === 'actions'){
+    const kw = /(باید|نباید|اقدام|تصمیم|مسئول|مهلت|پیگیری|انجام|بررسی|تعیین|پیشنهاد|مقرر|تکلیف|تا تاریخ)/;
+    let chosen = sents.filter(function(s){ return kw.test(s); });
+    if(!chosen.length){
+      chosen = scoreSentences(sents).sort(function(a,b){ return b.sc - a.sc; })
+        .slice(0, 3).sort(function(a,b){ return a.i - b.i; })
+        .map(function(x){ return x.s; });
+    }
+    return chosen.map(function(s){ return '• ' + s.trim(); }).join('\n');
+  }
+  const k = tpl === 'short' ? 3 : 5;
+  const ranked = scoreSentences(sents).sort(function(a,b){ return b.sc - a.sc; }).slice(0, k);
+  ranked.sort(function(a,b){ return a.i - b.i; });
+  if(tpl === 'meeting'){
+    return ranked.map(function(x){ return '• ' + x.s.trim(); }).join('\n');
+  }
+  return ranked.map(function(x){ return x.s.trim(); }).join(' ');
+}
+
+const PROMPTS = {
+  short: 'متن زیر را در ۳ جمله به فارسی خلاصه کن. فقط خلاصه را بنویس:\n\n',
+  meeting: 'متن جلسه زیر را به صورت فهرست نکات کلیدی، تصمیم‌ها و اقدامات به فارسی خلاصه کن:\n\n',
+  actions: 'از متن زیر فقط اقدامات، تصمیم‌ها و مسئولیت‌ها را به صورت فهرست فارسی استخراج کن:\n\n'
+};
+
+async function llmOllama(text, tpl){
+  const s = state.settings;
+  if(!s.ollamaUrl) return null;
+  const prompt = (PROMPTS[tpl] || PROMPTS.short) + text.slice(0, 12000);
+  try {
+    const r = await fetch(s.ollamaUrl.replace(/\/+$/, '') + '/api/generate', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        model: s.ollamaModel || 'qwen2.5:7b',
+        prompt: prompt,
+        stream: false,
+        options: { temperature: 0.3 }
+      })
+    });
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if(j.response && j.response.trim()) return j.response.trim();
+  } catch(e){
+    console.warn('ollama failed:', e);
+  }
+  return null;
+}
+
+async function llmOpenAI(text, tpl){
+  const s = state.settings;
+  if(!s.openaiKey || s.openaiKey.includes('...')) return null;
+  const prompt = (PROMPTS[tpl] || PROMPTS.short) + text.slice(0, 12000);
+  const base = (s.openaiBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  try {
+    const r = await fetch(base + '/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type':'application/json',
+        'Authorization':'Bearer ' + s.openaiKey
+      },
+      body: JSON.stringify({
+        model: s.openaiModel || 'gpt-4o-mini',
+        messages: [{role:'user', content: prompt}],
+        temperature: 0.3
+      })
+    });
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const c = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+    if(c && c.trim()) return c.trim();
+  } catch(e){
+    console.warn('openai failed:', e);
+  }
+  return null;
+}
+
+async function doSummarize(){
+  const n = current();
+  if(!n) return;
+  if(!(n.transcript || '').trim()) return toast('ابتدا متن رونویسی را وارد کنید');
+
+  const tpl = $('#summaryTemplate').value;
+  const btn = $('#btnSummarize');
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'در حال تولید…';
+
+  const mode = state.settings.summaryMode || 'auto';
+  let out = null;
+  let used = '';
+
+  if(mode === 'ollama' || mode === 'auto'){
+    out = await llmOllama(n.transcript, tpl);
+    if(out) used = 'Ollama';
+  }
+  if(!out && (mode === 'openai' || mode === 'auto')){
+    out = await llmOpenAI(n.transcript, tpl);
+    if(out) used = 'GPT';
+  }
+  if(!out){
+    out = localSummarize(n.transcript, tpl);
+    used = 'خلاصه محلی';
+  }
+  if(!out) out = 'خلاصه‌ای تولید نشد.';
+
+  n.summary = out;
+  n.summaryTemplate = tpl;
+  n.updatedAt = new Date().toISOString();
+  saveNotes();
+
+  $('#noteSummary').value = out;
+  btn.disabled = false;
+  btn.textContent = old;
+  renderList();
+  toast('خلاصه با ' + used + ' تولید شد');
+}
+
+/* Export */
+function buildMarkdown(n){
+  const lines = [];
+  lines.push('# ' + (n.title || 'بدون عنوان'));
+  lines.push('');
+  lines.push('- نوع: ' + (n.type || 'note'));
+  lines.push('- تاریخ: ' + new Date(n.createdAt).toLocaleString('fa-IR'));
+  if((n.tags||[]).length) lines.push('- برچسب‌ها: ' + n.tags.join(', '));
+  lines.push('');
+  lines.push('## رونویسی');
+  lines.push('');
+  if((n.segments||[]).length){
+    n.segments.forEach(function(s){
+      lines.push('**[' + fmtMs(s.start) + ' – ' + fmtMs(s.end) + ']** ' + s.text);
+    });
+  } else {
+    lines.push(n.transcript || '_بدون متن_');
+  }
+  if(n.summary){
+    lines.push('');
+    lines.push('## خلاصه');
+    lines.push('');
+    lines.push(n.summary);
+  }
+  return lines.join('\n');
+}
+function buildTxt(n){
+  return [
+    n.title || 'بدون عنوان',
+    '',
+    n.transcript || '',
+    n.summary ? ('\n--- خلاصه ---\n' + n.summary) : ''
+  ].join('\n');
+}
+function buildHtmlDoc(n){
+  const segs = (n.segments || []).map(function(s){
+    return '<p class="seg"><span class="t">[' + fmtMs(s.start) + ']</span> ' + escapeHtml(s.text) + '</p>';
+  }).join('');
+  return '<!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8">' +
+    '<title>' + escapeHtml(n.title || 'بدون عنوان') + '</title>' +
+    '<style>' +
+      'body{font-family:Tahoma,"Segoe UI",sans-serif;line-height:1.9;margin:32px;color:#111}' +
+      'h1{font-size:22px;margin:0 0 6px}' +
+      '.meta{color:#555;font-size:12px;margin-bottom:18px}' +
+      'h2{font-size:16px;margin:22px 0 8px;border-bottom:1px solid #ddd;padding-bottom:4px}' +
+      '.seg{margin:0 0 6px}' +
+      '.t{color:#888;font-size:11px;margin-left:6px}' +
+      '.summary{white-space:pre-wrap}' +
+    '</style></head><body>' +
+    '<h1>' + escapeHtml(n.title || 'بدون عنوان') + '</h1>' +
+    '<div class="meta">' + new Date(n.createdAt).toLocaleString('fa-IR') +
+      ' • ' + escapeHtml(n.type || 'note') +
+      ((n.tags||[]).length ? ' • ' + escapeHtml(n.tags.join(', ')) : '') +
+    '</div>' +
+    '<h2>رونویسی</h2>' +
+    (segs || ('<p>' + escapeHtml(n.transcript || '') + '</p>')) +
+    (n.summary ? ('<h2>خلاصه</h2><div class="summary">' + escapeHtml(n.summary) + '</div>') : '') +
+    '</body></html>';
+}
+function printPdf(n){
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(buildHtmlDoc(n));
+  doc.close();
+  setTimeout(function(){
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } catch(e){ console.warn(e); }
+    setTimeout(function(){ iframe.remove(); }, 1500);
+  }, 250);
+}
+function doExport(format){
+  const n = current();
+  if(!n) return;
+  const base = (n.title || 'note').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'note';
+  if(format === 'md') download(base + '.md', buildMarkdown(n), 'text/markdown;charset=utf-8');
+  else if(format === 'txt') download(base + '.txt', buildTxt(n), 'text/plain;charset=utf-8');
+  else if(format === 'doc') download(base + '.doc', buildHtmlDoc(n), 'application/msword');
+  else if(format === 'pdf') printPdf(n);
+}
+
+/* Delete / reset */
+async function deleteNote(){
+  const n = current();
+  if(!n) return;
+  if(!confirm('یادداشت حذف شود؟')) return;
+  state.notes = state.notes.filter(function(x){ return x.id !== n.id; });
+  saveNotes();
+  if(n.audioId){ try { await idbDel(n.audioId); } catch(e){} }
+  state.currentId = null;
+  renderList();
+  selectNote(null);
+  toast('حذف شد');
+}
+async function resetAll(){
+  if(!confirm('همه یادداشت‌ها و فایل‌های صوتی پاک شوند؟')) return;
+  state.notes = [];
+  state.currentId = null;
+  state.activeTag = null;
+  state.query = '';
+  saveNotes();
+  try {
+    const d = await db();
+    d.transaction('audio', 'readwrite').objectStore('audio').clear();
+  } catch(e){}
+  $('#searchInput').value = '';
+  renderList();
+  selectNote(null);
+  renderTimeline();
+  toast('پاک شد');
+}
+
+/* Settings UI */
+function fillSettings(){
+  const s = state.settings;
+  $('#setTranscribeMode').value = s.transcribeMode || 'browser';
+  $('#setWhisperModel').value = s.whisperModel || 'Xenova/whisper-base';
+  $('#setTranscribe').value = s.transcribeUrl || '';
+  $('#setSummaryMode').value = s.summaryMode || 'auto';
+  $('#setOllama').value = s.ollamaUrl || '';
+  $('#setOllamaModel').value = s.ollamaModel || '';
+  $('#setOpenaiBase').value = s.openaiBaseUrl || 'https://api.openai.com/v1';
+  $('#setOpenaiKey').value = s.openaiKey || '';
+  $('#setOpenaiModel').value = s.openaiModel || '';
+}
+function applySettingsFromForm(){
+  const s = state.settings;
+  s.transcribeMode = $('#setTranscribeMode').value;
+  s.whisperModel = $('#setWhisperModel').value;
+  s.transcribeUrl = $('#setTranscribe').value.trim();
+  s.summaryMode = $('#setSummaryMode').value;
+  s.ollamaUrl = $('#setOllama').value.trim();
+  s.ollamaModel = $('#setOllamaModel').value.trim() || 'qwen2.5:7b';
+  s.openaiBaseUrl = $('#setOpenaiBase').value.trim() || 'https://api.openai.com/v1';
+  s.openaiKey = $('#setOpenaiKey').value.trim();
+  s.openaiModel = $('#setOpenaiModel').value.trim() || 'gpt-4o-mini';
+  saveSettings();
+  toast('تنظیمات ذخیره شد');
+}
+
+/* Connection tests */
+async function testWhisper(){
+  const st = $('#statusWhisper');
+  const modelId = $('#setWhisperModel').value;
+  st.textContent = 'در حال بارگذاری مدل ' + modelId.split('/').pop() + ' (بار اول دانلود می‌شود)…';
+  try {
+    await getWhisperPipeline(modelId);
+    st.textContent = '✅ مدل ' + modelId.split('/').pop() + ' با موفقیت بارگذاری و آماده شد.';
+  } catch(e){
+    st.textContent = '❌ خطا: ' + (e && e.message ? e.message : e);
+  }
+}
+
+async function testOllama(){
+  const st = $('#statusOllama');
+  const url = ($('#setOllama').value || '').trim().replace(/\/+$/, '');
+  const model = ($('#setOllamaModel').value || 'qwen2.5:7b').trim();
+  if(!url){ st.textContent = '❌ آدرس Ollama را وارد کنید.'; return; }
+  st.textContent = 'در حال تست ' + url + ' …';
+  try {
+    const r = await fetch(url + '/api/generate', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({model: model, prompt:'سلام', stream:false, options:{num_predict:5}})
+    });
+    if(!r.ok){
+      const txt = await r.text();
+      throw new Error('HTTP ' + r.status + ' ' + txt.slice(0, 100));
+    }
+    const j = await r.json();
+    st.textContent = '✅ Ollama متصل شد. پاسخ: ' + ((j.response || '').trim().slice(0, 60) || 'OK');
+  } catch(e){
+    st.textContent = '❌ خطا: ' + (e && e.message ? e.message : e) +
+      ' — دلایل رایج: خاموش بودن Ollama، تنظیم نبودن OLLAMA_ORIGINS="*"، استفاده از localhost روی گوشی به‌جای IP کامپیوتر، یا مسدود شدن HTTP توسط صفحه HTTPS (Mixed Content).';
+  }
+}
+
+async function testGpt(){
+  const st = $('#statusGpt');
+  const base = ($('#setOpenaiBase').value || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
+  const key = ($('#setOpenaiKey').value || '').trim();
+  const model = ($('#setOpenaiModel').value || 'gpt-4o-mini').trim();
+  if(!key || key.includes('...')){ st.textContent = '❌ کلید API واقعی را وارد کنید (نه ...-sk).'; return; }
+  st.textContent = 'در حال تست ' + base + ' …';
+  try {
+    const r = await fetch(base + '/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type':'application/json',
+        'Authorization':'Bearer ' + key
+      },
+      body: JSON.stringify({
+        model: model,
+        messages: [{role:'user', content:'بگو: سلام'}],
+        max_tokens: 10
+      })
+    });
+    if(!r.ok){
+      const txt = await r.text();
+      throw new Error('HTTP ' + r.status + ' ' + txt.slice(0, 120));
+    }
+    const j = await r.json();
+    const txt = j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : 'OK';
+    st.textContent = '✅ GPT متصل شد. پاسخ: ' + String(txt || '').trim().slice(0, 60);
+  } catch(e){
+    st.textContent = '❌ خطا: ' + (e && e.message ? e.message : e);
+  }
+}
+
+const persist = debounce(function(){
+  saveNotes();
+  renderList();
+}, 400);
+
+/* Bindings */
+function bindAll(){
+  $$('.nav-btn').forEach(function(b){
+    b.onclick = function(){ switchView(b.dataset.view); };
+  });
+  $('#btnNew').onclick = openRecModal;
+  $('#fileInput').onchange = function(e){
+    const files = Array.prototype.slice.call(e.target.files || []);
+    e.target.value = '';
+    if(files.length) handleFiles(files);
+  };
+  $('#searchInput').oninput = debounce(function(e){
+    state.query = e.target.value;
+    renderList();
+  }, 150);
+
+  $('#noteTitle').oninput = function(e){
+    const n = current(); if(!n) return;
+    n.title = e.target.value;
+    n.updatedAt = new Date().toISOString();
+    persist();
+  };
+  $('#noteType').onchange = function(e){
+    const n = current(); if(!n) return;
+    n.type = e.target.value;
+    persist();
+  };
+  $('#noteTags').oninput = function(e){
+    const n = current(); if(!n) return;
+    n.tags = e.target.value.split(/[,،]/).map(function(s){ return s.trim(); }).filter(Boolean);
+    persist();
+  };
+  $('#noteTranscript').oninput = function(e){
+    const n = current(); if(!n) return;
+    n.transcript = e.target.value;
+    n.updatedAt = new Date().toISOString();
+    persist();
+  };
+  $('#noteSummary').oninput = function(e){
+    const n = current(); if(!n) return;
+    n.summary = e.target.value;
+    persist();
+  };
+
+  $('#btnSave').onclick = function(){
+    const n = current(); if(!n) return;
+    n.updatedAt = new Date().toISOString();
+    saveNotes();
+    renderList();
+    toast('ذخیره شد');
+  };
+  $('#btnDelete').onclick = deleteNote;
+  $('#btnSummarize').onclick = doSummarize;
+
+  $('#btnRetranscribe').onclick = async function(){
+    const n = current();
+    if(!n || !n.audioId) return;
+    const blob = await idbGet(n.audioId);
+    if(!blob) return toast('فایل صوتی پیدا نشد');
+    toast('در حال رونویسی مجدد…');
+    transcribeNote(n, blob);
+  };
+
+  $$('[data-export]').forEach(function(b){
+    b.onclick = function(){ doExport(b.dataset.export); };
+  });
+  $$('.tab').forEach(function(t){
+    t.onclick = function(){ switchTab(t.dataset.tab); };
+  });
+
+  $('#btnRecStart').onclick = startRecording;
+  $('#btnRecStop').onclick = stopRecording;
+  $('#btnRecClose').onclick = async function(){
+    if(rec.active) await stopRecording();
+    $('#recModal').hidden = true;
+  };
+
+  $('#btnSaveSettings').onclick = applySettingsFromForm;
+  $('#btnSaveAndTest').onclick = async function(){
+    applySettingsFromForm();
+    await Promise.allSettled([testWhisper(), testOllama(), testGpt()]);
+  };
+  $('#btnTestWhisper').onclick = testWhisper;
+  $('#btnTestOllama').onclick = testOllama;
+  $('#btnTestGpt').onclick = testGpt;
+  $('#btnReset').onclick = resetAll;
+
+  ['dragover','drop'].forEach(function(ev){
+    document.addEventListener(ev, function(e){ e.preventDefault(); });
+  });
+  document.addEventListener('drop', function(e){
+    const files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+    if(files.length) handleFiles(files);
+  });
+}
+
+function init(){
+  loadAll();
+  fillSettings();
+  bindAll();
+  renderList();
+  if(state.notes.length) selectNote(state.notes[0].id);
+  else selectNote(null);
+  switchView('notes');
+}
+
+document.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>موتور منطقی YCCA</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f7fa;--card:#fff;--ink:#0d1726;--line:#c9d4e0;--hi:#0e7490}
+@media(prefers-color-scheme:dark){:root{--bg:#07090e;--card:#0d121b;--ink:#e2e8f0;--line:#1e293b;--hi:#22d3ee}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 Vazirmatn,system-ui,sans-serif;padding:16px;padding-bottom:40px}
+main{max-width:680px;margin:auto}
+textarea,pre,section{box-sizing:border-box;width:100%;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px}
+textarea{min-height:170px;font:inherit}
+button{font:inherit;padding:8px 18px;margin:8px 0 8px 8px;border-radius:8px;border:1px solid var(--hi);background:transparent;color:var(--hi)}
+h2{color:var(--hi);margin:0}
+bdi{display:block}
+pre{white-space:pre-wrap;direction:ltr;text-align:left;font-size:13px}
+</style>
+<main>
+<h1>موتور منطقی YCCA</h1>
+<p>هر جمله را با نقطه تمام کنید و فقط یک سؤال با «؟» بنویسید. در شرط‌ها بعد از بخش اول «،» یا «آنگاه» بگذارید.</p>
+<textarea id="t">اگر باران ببارد، زمین خیس می‌شود. زمین خیس نیست. باران باریده است؟</textarea>
+<button id="go">نتیجه بگیر</button><button id="cp">کپی دستور ساده‌سازی جمله‌های سخت</button>
+<section id="out" aria-live="polite">نتیجه این‌جا نمایش داده می‌شود.</section>
+</main>
+<script type="module">
+import { solve } from './ycca-logic.js';
+const $ = (id) => document.getElementById(id);
+const add = (tag, text) => { const e = document.createElement(tag); e.textContent = text; $('out').append(e); };
+$('go').onclick = () => {
+  $('out').textContent = '';
+  const r = solve($('t').value);
+  if (r.error) return add('p', r.error);
+  if (r.answer === null) {
+    add('h2', 'این جمله‌ها را نفهمیدم');
+    r.unread.forEach((s) => add('bdi', s));
+    return add('p', 'آن‌ها را ساده‌تر بنویسید. موتور حدس نمی‌زند.');
+  }
+  add('h2', 'پاسخ: ' + r.answer);
+  add('p', 'برداشت موتور از جمله‌ها (درستی آن را بررسی کنید):');
+  r.logic.forEach((x) => { add('bdi', x.sentence); add('pre', x.logic); });
+  if (r.used.length) { add('p', 'مقدمه‌های لازم برای این نتیجه:'); r.used.forEach((s) => add('bdi', '• ' + s)); }
+  if (r.steps.length) { add('p', 'گام‌های استنتاج از مقدمه‌ها:'); add('pre', r.steps.join('\n')); }
+};
+const PROMPT = `متن زیر را به جمله‌های ساده بازنویسی کن. فقط از این قالب‌ها استفاده کن:
+«X Y است.» / «X Y نیست.» / «هر X یک Y است.» / «هیچ X یک Y نیست.» / «بعضی X ها Y هستند.» /
+«اگر A، B.» / «A یا B.» / «X از Z بلندتر است.»
+هر مفهوم را همیشه با یک واژهٔ یکسان بنویس. چیزی اضافه یا حدس نزن. سؤال را در آخر با «؟» بنویس. متن:
+`;
+$('cp').onclick = async () => {
+  try { await navigator.clipboard.writeText(PROMPT + $('t').value); $('cp').textContent = 'کپی شد'; }
+  catch { $('out').textContent = PROMPT + $('t').value; }
+};
+</script>
+</html>

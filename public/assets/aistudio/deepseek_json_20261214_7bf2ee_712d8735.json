@@ -1,0 +1,26 @@
+{
+  "tools": [
+    {
+      "name": "dict_translate",
+      "description": "ترجمه قطعی با دیکشنری نادر",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string"},
+          "from": {"type": "string"},
+          "to": {"type": "string"},
+          "style": {"type": "string"}
+        }
+      }
+    },
+    {
+      "name": "copy_to_clipboard",
+      "description": "کپی پاسخ نهایی در کلیپ‌بورد",
+      "parameters": {
+        "type": "object",
+        "properties": {"text": {"type": "string"}},
+        "required": ["text"]
+      }
+    }
+  ]
+}

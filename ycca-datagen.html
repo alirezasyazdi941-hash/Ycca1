@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>تولیدکنندهٔ دادهٔ استدلال YCCA</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f7fa;--card:#fff;--ink:#0d1726;--line:#c9d4e0;--hi:#0e7490}
+@media(prefers-color-scheme:dark){:root{--bg:#07090e;--card:#0d121b;--ink:#e2e8f0;--line:#1e293b;--hi:#22d3ee}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 Vazirmatn,system-ui,sans-serif;padding:16px}
+main{max-width:640px;margin:auto}
+input,button{font:inherit;padding:8px 14px;margin:6px 0 6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{border-color:var(--hi);color:var(--hi)}
+input{width:7em}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+</style>
+<main>
+<h1>تولیدکنندهٔ دادهٔ استدلال</h1>
+<p>جواب هر مسئله را موتور منطق تعیین می‌کند. تعداد و بذر تصادفی را انتخاب کنید.</p>
+<label>تعداد <input id="n" type="number" value="600" min="120" max="3000" step="60"></label>
+<label>بذر <input id="s" type="number" value="7" min="1"></label>
+<div>
+<button id="go">بساز</button>
+<button id="a" disabled>دانلود داده (حالت ب)</button>
+<button id="c" disabled>دانلود با مسیر استدلال (حالت ج)</button>
+</div>
+<pre id="out">هنوز داده‌ای ساخته نشده است.</pre>
+</main>
+<script type="module">
+import { generate, toJsonl, toTracedJsonl } from './ycca-datagen.js';
+const $ = (id) => document.getElementById(id);
+let rows = [];
+$('go').onclick = () => {
+  $('out').textContent = 'در حال ساخت…';
+  setTimeout(() => {
+    rows = generate(Math.min(3000, Math.max(120, +$('n').value || 600)), +$('s').value || 7);
+    const count = {};
+    rows.forEach((r) => (count[r.split] = (count[r.split] || 0) + 1));
+    $('out').textContent = `${rows.length} مسئله\n` + Object.entries(count).map(([k, v]) => `${k}: ${v}`).join('\n') + `\n\nنمونه:\n${rows[0].input}`;
+    $('a').disabled = $('c').disabled = false;
+  }, 30);
+};
+const save = (name, text) => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/jsonl' }));
+  a.download = name;
+  a.click();
+};
+$('a').onclick = () => save(`ycca-reason-${rows.length}.jsonl`, toJsonl(rows));
+$('c').onclick = () => save('ycca-reason-traced-train.jsonl', toTracedJsonl(rows));
+</script>
+</html>

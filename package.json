@@ -1,0 +1,16 @@
+{
+  "name": "yazdi-ycca-apca-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node run-tests.mjs",
+    "lint": "node --check server.js && node --check nlc-app.js && node --check nlc-benchmarkLab.js && node --check nlc-constants.js && node --check nlc-continual.js && node --check nlc-datasetManager.js && node --check nlc-headless.js && node --check nlc-model.js && node --check nlc-onnxExport.js && node --check nlc-statistics.js && node --check nlc-storage.js && node --check nlc-tensor.js && node --check nlc-tests.js && node --check nlc-tokenizer.js && node --check nlc-trainer.js && node --check ycca-registry.js && node --check ycca-workspace.js && node --check ycca-apca-router.js && node --check ycca-executor.js && node --check ycca-cog-memory.js && node --check ycca-modules.js && node --check ycca-cog-core.js && node --check ycca-cog-worker.js && node --check void-ui.js && node --check ycca-cog-tests.mjs",
+    "test": "node run-tests.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YCCA Cognitive Workspace · VOID / Obsidian Ice</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="stylesheet" href="./void-styles.css" />
+  </head>
+  <body data-device="desktop">
+    <header class="void-header">
+      <div class="void-brand">
+        <span class="void-dot" aria-hidden="true"></span>
+        <h1 class="void-title" id="ui-title">YCCA · VOID COGNITIVE WORKSPACE</h1>
+      </div>
+      <div class="void-meta">
+        <span id="meta-device">device: desktop</span>
+        <span id="meta-caps">capabilities: —</span>
+        <span id="meta-nlc">NLC cortex: checking…</span>
+        <button id="btn-lang" class="void-btn" type="button">FA / EN</button>
+        <a class="void-link" href="./">Lab</a>
+        <a class="void-link" href="./nlc.html">NLC</a>
+        <a class="void-link" href="./tests.html">Tests</a>
+      </div>
+    </header>
+
+    <nav class="mobile-tabs" aria-label="Mobile Cognitive Views">
+      <button class="void-btn primary" data-view="workspace" type="button">Workspace</button>
+      <button class="void-btn" data-view="rail" type="button">Modules</button>
+      <button class="void-btn" data-view="gutter" type="button">Metacognition</button>
+    </nav>
+
+    <main class="void-shell">
+      <!-- View 1: Module Rail -->
+      <aside id="view-rail" class="void-rail">
+        <h2 class="void-section-title" id="t-rail-title">Module Rail</h2>
+        <ul id="module-rail-list" class="void-list"></ul>
+
+        <h2 class="void-section-title" id="t-install-title">Install Local JS Module (Offline)</h2>
+        <div class="void-controls">
+          <input id="local-module-file" type="file" accept=".js,.mjs" class="void-input" />
+          <span id="install-status" class="mono-small">Zero external network allowed.</span>
+        </div>
+
+        <h2 class="void-section-title" style="margin-top:16px;" id="t-cap-title">Composite Capabilities</h2>
+        <div id="cap-summary" class="mono-small"></div>
+      </aside>
+
+      <!-- View 2: Workspace Trace -->
+      <section id="view-workspace" class="void-workspace mobile-active">
+        <h2 class="void-section-title" id="t-ws-title">Workspace Trace</h2>
+        <div class="void-query-bar">
+          <input
+            id="query-input"
+            class="void-input"
+            type="text"
+            value="رابطهٔ اثبات ریاضی و حقیقت چیست؟"
+            aria-label="Cognitive query input"
+          />
+          <div class="void-controls">
+            <button id="btn-run" class="void-btn primary" type="button">اجرا / Run</button>
+            <button id="btn-sample-math" class="void-btn" type="button">2x+3=7</button>
+            <button id="btn-sample-tr" class="void-btn" type="button">Hello friend</button>
+            <button id="btn-sample-ambig" class="void-btn" type="button">این چیست؟</button>
+            <label class="void-check">
+              <input id="chk-side-fx" type="checkbox" />
+              <span id="t-side-fx">Allow Side Effects</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="verdict-banner" class="verdict-line">ready — submit a query</div>
+        <div id="answer-output" class="answer-block"></div>
+
+        <h3 class="void-section-title" id="t-claims-title">Claims</h3>
+        <ul id="claims-list" class="void-list"></ul>
+
+        <h3 class="void-section-title" id="t-evidence-title">Evidence</h3>
+        <ul id="evidence-list" class="void-list"></ul>
+
+        <h3 class="void-section-title" id="t-conflicts-title">Conflicts</h3>
+        <ul id="conflicts-list" class="void-list"></ul>
+
+        <h3 class="void-section-title" id="t-traces-title">Tool Traces</h3>
+        <ul id="traces-list" class="void-list"></ul>
+      </section>
+
+      <!-- View 3: Metacognitive Gutter -->
+      <aside id="view-gutter" class="void-gutter">
+        <h2 class="void-section-title" id="t-gutter-title">Metacognitive Gutter</h2>
+        <div id="apca-decision" class="mono-small" style="margin-bottom:10px;"></div>
+        <div id="gutter-warnings" class="mono-small" style="margin-bottom:12px;"></div>
+
+        <h3 class="void-section-title" id="t-feat-title">APCA 16 Features</h3>
+        <div id="apca-features"></div>
+
+        <h3 class="void-section-title" style="margin-top:14px;" id="t-mem-title">Recent Experiences</h3>
+        <ul id="memory-list" class="void-list"></ul>
+      </aside>
+    </main>
+
+    <script type="module" src="./void-ui.js"></script>
+  </body>
+</html>

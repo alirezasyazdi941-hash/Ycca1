@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="color-scheme" content="dark"/>
+<title>YCCA · Cognitive Core · Local</title>
+<style>
+:root{
+  --bg:#05070b; --ink:#e9f8ff; --muted:#7fa6b8; --dim:rgba(127,166,184,.45);
+  --line:rgba(143,232,255,.18); --accent:#8fe8ff; --danger:#ff9aa9; --ok:#9ff2c8;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:radial-gradient(circle at 15% 0%,rgba(143,232,255,.06),transparent 35%),var(--bg);
+  color:var(--ink); font-family:Vazirmatn,"Segoe UI",Tahoma,sans-serif; line-height:1.9;
+  font-size:14px; -webkit-font-smoothing:antialiased;
+}
+.wrap{width:min(1200px,calc(100% - 24px));margin:0 auto;padding:18px 0 70px}
+header{display:flex;gap:12px;align-items:center;border-bottom:1px dashed var(--line);padding-bottom:10px;flex-wrap:wrap}
+h1{font-size:1rem;font-weight:500;margin:0;color:var(--accent)}
+.sub{font-size:.75rem;color:var(--muted)}
+.spacer{flex:1}
+button,select,textarea,input{font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:1px dotted var(--line);outline:none;padding:4px 2px}
+button{cursor:pointer;border-bottom:1px dotted transparent;white-space:nowrap}
+button:hover{color:var(--accent);border-bottom-color:var(--accent)}
+button.primary{color:var(--accent);border-bottom-color:var(--line)}
+button.danger{color:var(--danger)}
+textarea{width:100%;min-height:90px;resize:vertical;line-height:2}
+.grid{display:grid;grid-template-columns:1.05fr 1.45fr 1fr;gap:18px;margin-top:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.col{border-inline-start:1px dotted var(--line);padding-inline-start:12px;min-width:0}
+.col:first-child{border:0;padding:0}
+.col h2{font-size:.85rem;font-weight:500;color:var(--muted);margin:0 0 8px;border-bottom:1px dashed var(--line);padding-bottom:4px}
+.line{font-size:.82rem;padding:5px 0;border-bottom:1px dotted var(--line);word-break:break-word}
+.line b{color:var(--accent);font-weight:500}
+.k{color:var(--muted);font-size:.75rem}
+.claim{border-bottom:1px dotted var(--line);padding:8px 0;font-size:.84rem}
+.claim .mod{color:var(--accent);font-size:.75rem}
+.claim .conf{color:var(--muted);font-size:.72rem;margin-inline-start:6px}
+.ev{color:var(--muted);font-size:.75rem}
+.answer{border-top:1px dashed var(--line);margin-top:14px;padding-top:10px;white-space:pre-wrap;font-size:.88rem;line-height:2.1}
+.trace{font-size:.72rem;color:var(--muted);max-height:160px;overflow:auto;border-top:1px dotted var(--line);margin-top:10px;padding-top:6px}
+.modrail{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px;border-top:1px dashed var(--line);padding-top:10px;font-size:.78rem}
+.modrail label{display:inline-flex;gap:6px;align-items:center;color:var(--muted)}
+.modrail .on{color:var(--ink)}
+.toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);color:var(--accent);font-size:.8rem;opacity:0;transition:.2s;pointer-events:none}
+.toast.show{opacity:1}
+.hidden{display:none!important}
+.features{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:.72rem;color:var(--muted);margin-top:6px}
+.testline{font-size:.78rem;padding:3px 0;border-bottom:1px dotted var(--line)}
+.ok{color:var(--ok)} .bad{color:var(--danger)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 data-i18n="title">YCCA · هستهٔ شناختی محلی</h1>
+      <div class="sub" data-i18n="sub">بدون مدل بیرونی · NLC ۵۰M + ماژول‌های تخصصی + فضای کاری مشترک</div>
+    </div>
+    <div class="spacer"></div>
+    <button id="btnLang" type="button">EN</button>
+    <button id="btnExample" class="primary" type="button" data-i18n="example">مثال: اثبات و حقیقت</button>
+    <button id="btnTransExample" type="button" data-i18n="example2">مثال: ترجمه</button>
+    <button id="btnTests" type="button" data-i18n="tests">تست‌ها</button>
+  </header>
+
+  <section style="margin-top:12px">
+    <textarea id="query" placeholder="پرسش خود را بنویسید…" data-i18n-ph="ph"></textarea>
+    <div style="display:flex;gap:12px;align-items:center;margin-top:6px;flex-wrap:wrap">
+      <button id="btnAsk" class="primary" type="button" data-i18n="ask">تحلیل</button>
+      <span class="k" id="status">آماده</span>
+      <div class="spacer"></div>
+      <button id="btnInstall" type="button" data-i18n="install">نصب ماژول (JS)</button>
+      <input id="installFile" type="file" accept=".js,text/javascript" hidden />
+    </div>
+  </section>
+
+  <div class="grid">
+    <div class="col">
+      <h2 data-i18n="intent">قصد و حوزه</h2>
+      <div id="intentPane"></div>
+      <h2 style="margin-top:14px" data-i18n="strategy">استراتژی APCA</h2>
+      <div id="strategyPane"></div>
+      <div id="featuresPane" class="features"></div>
+    </div>
+    <div class="col">
+      <h2 data-i18n="claims">ادعاها و شواهد</h2>
+      <div id="claimsPane"></div>
+      <div id="evidencePane"></div>
+      <div id="conflictPane"></div>
+    </div>
+    <div class="col">
+      <h2 data-i18n="verdict">داوری فراشناختی</h2>
+      <div id="verdictPane"></div>
+      <div id="answerPane"></div>
+    </div>
+  </div>
+
+  <section class="modrail" id="moduleRail"></section>
+  <section style="margin-top:12px">
+    <h2 style="font-size:.85rem;font-weight:500;color:var(--muted);margin:0 0 6px;border-bottom:1px dashed var(--line);padding-bottom:4px" data-i18n="memory">حافظهٔ تجربی</h2>
+    <div id="memoryPane"></div>
+  </section>
+  <section id="tracePane" class="trace"></section>
+  <section id="testPane" class="hidden" style="margin-top:14px"></section>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ========== Helpers ========== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (x, a=0, b=1) => Math.max(a, Math.min(b, x));
+const mean = arr => arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : 0;
+
+function normalizeFa(s){
+  return String(s || '')
+    .replace(/[\u064A\u0649]/g,'ی').replace(/\u0643/g,'ک')
+    .replace(/[\u0623\u0625\u0622]/g,'ا').replace(/\u0629/g,'ه')
+    .replace(/[\u064B-\u0652\u0640]/g,'')
+    .replace(/[\u200c\u200d\u200e\u200f]/g,' ')
+    .replace(/[^\p{L}\p{N}\s]/gu,' ')
+    .replace(/\s+/g,' ').trim().toLowerCase();
+}
+function tokenize(s){ return String(s||'').trim().split(/\s+/).filter(Boolean); }
+function overlap(a,b){
+  const A=new Set(normalizeFa(a).split(' ').filter(x=>x.length>2));
+  const B=new Set(normalizeFa(b).split(' ').filter(x=>x.length>2));
+  let inter=0; A.forEach(x=>{ if(B.has(x)) inter++; });
+  return inter / Math.max(1, Math.min(A.size,B.size));
+}
+let toastTimer;
+function toast(msg){ const el=$('#toast'); el.textContent=msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),2200); }
+
+/* ========== Registry ========== */
+class Registry {
+  constructor(){ this.map = new Map(); this.stats = {}; }
+  register(mod){
+    if(!mod || !mod.id || typeof mod.handler !== 'function') throw new Error('invalid module');
+    const full = Object.assign({
+      version:'1.0.0', domains:[], capabilities:[], deterministic:false, enabled:true,
+      description:'', permissions:[], sideEffects:false
+    }, mod);
+    this.map.set(full.id, full);
+    return full.id;
+  }
+  unregister(id){ this.map.delete(id); }
+  get(id){ return this.map.get(id); }
+  list(){ return [...this.map.values()]; }
+  search(query, opts={}){
+    const toks = tokenize(query).map(normalizeFa).filter(t=>t.length>1);
+    const domains = opts.domains || [];
+    const topK = opts.topK || 6;
+    return this.list().filter(m=>m.enabled!==false).map(m=>{
+      let score = 0;
+      const hay = normalizeFa([m.id, m.description, (m.domains||[]).join(' '), (m.capabilities||[]).join(' ')].join(' '));
+      toks.forEach(t=>{ if(hay.includes(t)) score += 1; });
+      domains.forEach(d=>{ if((m.domains||[]).includes(d)) score += 3; });
+      const st = this.stats[m.id];
+      if(st) score += (st.success / (st.success + st.error + 1)) * 0.6;
+      return { module:m, score };
+    }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,topK)
+      .map(x=>Object.assign({ score:x.score }, x.module));
+  }
+}
+
+/* ========== Workspace ========== */
+class Workspace {
+  constructor(query, intent){
+    this.id = 'ws_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+    this.query = query; this.intent = intent;
+    this.claims = []; this.evidence = []; this.conflicts = [];
+    this.modules = []; this.strategy = ''; this.verdict = null;
+    this.answer = ''; this.status = 'running'; this.trace = [];
+    this.createdAt = new Date().toISOString(); this.durationMs = 0;
+  }
+  addClaim(c){ this.claims.push(c); }
+  addEvidence(e){ if(!this.evidence.some(x=>x.id===e.id)) this.evidence.push(e); }
+  addConflict(c){ this.conflicts.push(c); }
+  snapshot(){ return { query:this.query, intent:this.intent, claims:this.claims.slice(), evidence:this.evidence.slice(), conflicts:this.conflicts.slice(), modules:this.modules.slice() }; }
+  toJSON(){ return { id:this.id, query:this.query, intent:this.intent, modules:this.modules, strategy:this.strategy, claims:this.claims, evidence:this.evidence, conflicts:this.conflicts, verdict:this.verdict, answer:this.answer, status:this.status, durationMs:this.durationMs, createdAt:this.createdAt }; }
+}
+
+/* ========== Memory ========== */
+class Memory {
+  constructor(){ this.db = null; this.fallback = { experiences:[], stats:{} }; this.ready = this.init(); }
+  async init(){
+    try {
+      this.db = await new Promise((res,rej)=>{
+        const r = indexedDB.open('ycca-cognitive-db', 1);
+        r.onupgradeneeded = e => {
+          const db = e.target.result;
+          if(!db.objectStoreNames.contains('experiences')) db.createObjectStore('experiences',{keyPath:'id',autoIncrement:true});
+          if(!db.objectStoreNames.contains('moduleStats')) db.createObjectStore('moduleStats',{keyPath:'moduleId'});
+        };
+        r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error);
+      });
+    } catch(e){ this.db = null; }
+    try { this.fallback = JSON.parse(localStorage.getItem('ycca.cognitive.memory') || '{"experiences":[],"stats":{}}'); } catch(e){}
+  }
+  tx(store, mode, fn){
+    if(!this.db) return Promise.resolve(null);
+    return new Promise((res,rej)=>{
+      const t = this.db.transaction(store, mode); const s = t.objectStore(store); const rq = fn(s);
+      t.oncomplete = ()=>res(rq ? rq.result : null); t.onerror = ()=>rej(t.error); t.onabort = ()=>rej(t.error);
+    });
+  }
+  async saveExperience(ws){
+    const rec = { query:ws.query, intent:ws.intent, modules:ws.modules, strategy:ws.strategy,
+      claims:ws.claims.length, evidence:ws.evidence.length, conflicts:ws.conflicts.length,
+      verdict:ws.verdict, status:ws.status, answer:ws.answer, durationMs:ws.durationMs, ts:Date.now() };
+    if(this.db){ try { await this.tx('experiences','readwrite', s=>s.add(rec)); return; } catch(e){} }
+    this.fallback.experiences.unshift(rec);
+    this.fallback.experiences = this.fallback.experiences.slice(0,100);
+    localStorage.setItem('ycca.cognitive.memory', JSON.stringify(this.fallback));
+  }
+  async updateModuleStat(id, patch){
+    let st = registry.stats[id] || { moduleId:id, success:0, error:0, claims:0, lastError:null };
+    if(patch.success) st.success++; else { st.error++; st.lastError = patch.error || 'error'; }
+    if(patch.claims) st.claims += patch.claims;
+    registry.stats[id] = st;
+    if(this.db){ try { await this.tx('moduleStats','readwrite', s=>s.put(st)); return; } catch(e){} }
+    this.fallback.stats[id] = st;
+    localStorage.setItem('ycca.cognitive.memory', JSON.stringify(this.fallback));
+  }
+  async listExperiences(limit=8){
+    if(this.db){ try { const all = await this.tx('experiences','readonly', s=>s.getAll()); return (all||[]).sort((a,b)=>b.ts-a.ts).slice(0,limit); } catch(e){} }
+    return (this.fallback.experiences||[]).slice(0,limit);
+  }
+  async getModuleStats(){
+    if(this.db){ try { const all = await this.tx('moduleStats','readonly', s=>s.getAll()); const map={}; (all||[]).forEach(x=>map[x.moduleId]=x); return map; } catch(e){} }
+    return this.fallback.stats || {};
+  }
+}
+
+const registry = new Registry();
+const memory = new Memory();
+
+/* ========== NLC Adapter (local only) ========== */
+const NLCA = {
+  normalize: normalizeFa,
+  async analyze(text){
+    if(window.YCCA_NLC && typeof window.YCCA_NLC.analyze === 'function'){
+      try { const r = await window.YCCA_NLC.analyze(text); if(r) return r; } catch(e){}
+    }
+    return heuristicAnalyze(text);
+  },
+  async reason(premise, hypothesis){
+    if(window.YCCA_NLC && typeof window.YCCA_NLC.reason === 'function'){
+      try { return await window.YCCA_NLC.reason(premise, hypothesis); } catch(e){}
+    }
+    const p = normalizeFa(premise), h = normalizeFa(hypothesis);
+    if(!p || !h) return {label:'unknown', confidence:0.2};
+    if(p.includes(h)) return {label:'yes', confidence:0.8};
+    if(/(نیست|نمی‌شود|not|never)/.test(p) && !/(نیست|نمی‌شود|not|never)/.test(h)) return {label:'no', confidence:0.65};
+    return {label:'unknown', confidence:0.4};
+  },
+  async generate(prompt, constraints){
+    if(window.YCCA_NLC && typeof window.YCCA_NLC.generate === 'function'){
+      try { const r = await window.YCCA_NLC.generate(prompt, constraints); if(r && r.trim()) return r.trim(); } catch(e){}
+    }
+    return null;
+  },
+  async embed(text){
+    if(window.YCCA_NLC && typeof window.YCCA_NLC.embed === 'function'){
+      try { return await window.YCCA_NLC.embed(text); } catch(e){}
+    }
+    return null;
+  }
+};
+
+function heuristicAnalyze(raw){
+  const t = normalizeFa(raw);
+  const domains = [];
+  const map = {
+    math: ['ریاضی','معادله','عدد','حساب','جمع','ضرب','اثبات','قضیه','برهان','math','equation','proof','theorem'],
+    logic: ['منطق','استدلال','قیاس','تناقض','شرط','اگر','آنگاه','logic','syllogism','contradiction'],
+    philosophy: ['فلسفه','حقیقت','صدق','معرفت','وجود','اخلاق','آگاهی','philosophy','truth','epistemology'],
+    translation: ['ترجمه','translate','معنی','فارسی','انگلیسی','dictionary','واژه'],
+    science: ['فیزیک','شیمی','زیست','نجوم','هوا','فضا','physics','chemistry','biology','astronomy'],
+    engineering: ['مهندسی','مدار','برنامه','کد','الگوریتم','engineering','code','algorithm']
+  };
+  for(const [d,kws] of Object.entries(map)) if(kws.some(k=>t.includes(normalizeFa(k)))) domains.push(d);
+  if(!domains.length) domains.push('general');
+  const qMarks = (String(raw).match(/[?؟]/g)||[]).length;
+  const question = qMarks > 0 || /چیست|چرا|چگونه|رابطه|what|why|how|relation/.test(t);
+  const ambiguity = clamp(0.18 + qMarks*0.08 + (/(شاید|ممکن|ابهام|ambiguous|maybe)/.test(t)?0.15:0) + (domains.length>1?0.08:0));
+  const uncertainty = clamp(0.25 + ambiguity*0.4 + (domains.includes('general')?0.2:0));
+  return {
+    lang: /[\u0600-\u06FF]/.test(raw) ? 'fa' : 'en',
+    domains, taskType: question ? 'question' : 'statement',
+    ambiguity, uncertainty, category: domains[0], relations: [], entities: []
+  };
+}
+
+/* ========== APCA Policy ========== */
+const APCA = {
+  compute(ws, intent, candidates, conflicts, evidence, modules){
+    const claims = ws.claims || [];
+    const evStrength = claims.length
+      ? mean(claims.map(c => typeof c.confidence === 'number' ? c.confidence : 0.5))
+      : 0.1;
+    const evidenceMean = evidence && evidence.length
+      ? mean(evidence.map(e => typeof e.strength === 'number' ? e.strength : 0.6))
+      : evStrength;
+    const ambiguity = clamp(intent.ambiguity ?? 0.3);
+    const arithmetic = intent.domains.includes('math') || intent.domains.includes('logic') ? 0.85 : 0.15;
+    const toolReq = (modules && modules.length) ? 0.85 : 0.2;
+    const contradiction = clamp((conflicts || []).length * 0.45);
+    const complexity = clamp(intent.domains.length * 0.22 + (modules||[]).length * 0.08);
+    const detCount = (modules||[]).filter(m=>m.deterministic).length;
+    const verification = modules && modules.length ? clamp(detCount / modules.length + 0.25) : 0.2;
+    return {
+      ambiguity,
+      evidence_strength: clamp(evidenceMean * 0.7 + evStrength * 0.3),
+      retrieval_relevance: clamp((candidates && candidates[0] ? candidates[0].score : 0) / 10),
+      arithmetic_need: arithmetic,
+      tool_requirement: toolReq,
+      contradiction_signal: contradiction,
+      distribution_shift: 0.2,
+      input_noise: 0.2,
+      task_complexity: complexity,
+      memory_relevance: 0.25,
+      previous_success: 0.75,
+      recent_error_rate: 0.1,
+      confidence_margin: 0.35,
+      verification_availability: verification,
+      remaining_budget: 0.8,
+      risk_level: 0.15
+    };
+  },
+  select(f){
+    if(f.contradiction_signal > 0.42) return 'independent_verification';
+    if(f.arithmetic_need > 0.7 && f.tool_requirement > 0.5) return 'tool_calculation';
+    if(f.ambiguity > 0.68) return 'clarification';
+    if(f.evidence_strength < 0.28 && f.ambiguity > 0.5) return 'abstention';
+    if(f.retrieval_relevance > 0.55) return 'knowledge_retrieval';
+    return 'direct_answer';
+  },
+  labels: {
+    direct_answer: 'پاسخ مستقیم', knowledge_retrieval: 'بازیابی دانش',
+    tool_calculation: 'ابزار/محاسبه', independent_verification: 'تأیید مستقل',
+    clarification: 'شفاف‌سازی', abstention: 'امتناع'
+  }
+};
+
+/* ========== Modules ========== */
+
+/* 1) math.logic */
+function evalArithmetic(expr){
+  const tokens = expr.match(/\d+(?:\.\d+)?|[\+\-\*\/\^\(\)]/g);
+  if(!tokens) return null;
+  const prec = {'+':1,'-':1,'*':2,'/':2,'^':3};
+  const out=[], ops=[];
+  for(const t of tokens){
+    if(/^\d/.test(t)) out.push(parseFloat(t));
+    else if(t==='(') ops.push(t);
+    else if(t===')'){
+      while(ops.length && ops[ops.length-1] !== '(') out.push(ops.pop());
+      ops.pop();
+    } else {
+      while(ops.length && prec[ops[ops.length-1]] >= prec[t] && t !== '^') out.push(ops.pop());
+      ops.push(t);
+    }
+  }
+  while(ops.length) out.push(ops.pop());
+  const st=[];
+  for(const t of out){
+    if(typeof t === 'number') st.push(t);
+    else {
+      const b = st.pop(), a = st.pop();
+      if(a === undefined || b === undefined) return null;
+      st.push(t==='+' ? a+b : t==='-' ? a-b : t==='*' ? a*b : t==='/' ? a/b : Math.pow(a,b));
+    }
+  }
+  return st.length===1 && Number.isFinite(st[0]) ? st[0] : null;
+}
+
+const mathLogic = {
+  id:'math.logic', version:'1.0.0',
+  domains:['math','logic'], capabilities:['arithmetic','linear_equation','syllogism','proof_check'],
+  deterministic:true, sideEffects:false,
+  description:'محاسبه قطعی، حل معادله خطی، بررسی قیاس و گام اثبات',
+  handler: async (args, ctx) => {
+    const q = String(args.query || '');
+    const claims = [], evidence = [];
+    const add = (id, text, textEn, confidence, evId, source, detail) => {
+      claims.push({ id: ctx.id('m'), module:'math.logic', text, textEn, confidence, evidence:[evId] });
+      evidence.push({ id: evId, source, detail, strength: confidence });
+    };
+
+    const exprMatch = q.match(/(\d+(?:\.\d+)?\s*[\+\-\*\/\^]\s*)+\d+(?:\.\d+)?/);
+    if(exprMatch){
+      const val = evalArithmetic(exprMatch[0]);
+      if(val !== null) add(ctx.id('e'), 'حاصل ' + exprMatch[0] + ' برابر ' + val + ' است.', 'Result of ' + exprMatch[0] + ' is ' + val + '.', 1, ctx.id('e'), 'rule:arithmetic', exprMatch[0]);
+    }
+
+    const eq = q.match(/([+-]?\d*\.?\d*)\s*\*?\s*x\s*([+-]\s*\d+\.?\d*)?\s*=\s*([+-]?\d+\.?\d*)/i);
+    if(eq){
+      let a = eq[1] === '' || eq[1] === '+' ? 1 : eq[1] === '-' ? -1 : parseFloat(eq[1]);
+      const b = eq[2] ? parseFloat(eq[2].replace(/\s+/g,'')) : 0;
+      const c = parseFloat(eq[3]);
+      if(Number.isFinite(a) && a !== 0 && Number.isFinite(b) && Number.isFinite(c)){
+        const x = (c - b) / a;
+        add(ctx.id('e'), 'در معادله ' + eq[0].trim() + '، مقدار x برابر ' + x + ' است.', 'In equation ' + eq[0].trim() + ', x = ' + x + '.', 1, ctx.id('e'), 'rule:linear_equation', eq[0]);
+      }
+    }
+
+    const allM = q.match(/all\s+([a-z]+)\s+are\s+([a-z]+)/i);
+    const isM = q.match(/([A-Z][a-z]+)\s+is\s+(?:a|an)\s+([a-z]+)/);
+    if(allM && isM && normalizeFa(isM[2]) === normalizeFa(allM[1])){
+      add(ctx.id('e'), 'نتیجهٔ قیاس: ' + isM[1] + ' ' + allM[2] + ' است.', 'Syllogism conclusion: ' + isM[1] + ' is ' + allM[2] + '.', 0.95, ctx.id('e'), 'rule:syllogism', q);
+    }
+
+    if(/اثبات|برهان|proof/i.test(q)){
+      add(ctx.id('e'),
+        'اثبات ریاضی، استنتاج صوری نتیجه از مقدمات در یک نظام اصل موضوعی است؛ اعتبار آن صوری است و صدق نتیجه به صدق مقدمات (soundness) وابسته است.',
+        'Mathematical proof is a formal derivation of a conclusion from premises in an axiomatic system; validity is formal and truth of the conclusion depends on soundness of premises.',
+        0.92, ctx.id('e'), 'rule:math.proof_definition', 'formal proof');
+    }
+
+    return { claims, evidence, confidence: claims.length ? 0.9 : 0.2, meta:{ applicable: claims.length > 0 } };
+  }
+};
+
+/* 2) language.translation */
+const TRANS_SEED = [
+  ['hello','سلام'],['goodbye','خداحافظ'],['thank you','ممنون'],['please','لطفا'],['sorry','متاسفم'],
+  ['how are you','حالت چطور است'],['i love you','دوستت دارم'],['good morning','صبح بخیر'],
+  ['good night','شب بخیر'],['friend','دوست'],['love','عشق'],['family','خانواده'],['water','آب'],
+  ['food','غذا'],['bread','نان'],['tea','چای'],['book','کتاب'],['school','مدرسه'],['teacher','معلم'],
+  ['student','دانشجو'],['work','کار'],['time','زمان'],['day','روز'],['night','شب'],['today','امروز'],
+  ['tomorrow','فردا'],['yesterday','دیروز'],['now','اکنون'],['here','اینجا'],['there','آنجا'],
+  ['this','این'],['that','آن'],['who','چه کسی'],['what','چه'],['where','کجا'],['when','کی'],
+  ['why','چرا'],['how','چگونه'],['name','نام'],['money','پول'],['big','بزرگ'],['small','کوچک'],
+  ['good','خوب'],['bad','بد'],['new','جدید'],['old','قدیمی'],['hot','گرم'],['cold','سرد'],
+  ['fast','سریع'],['slow','کند'],['easy','آسان'],['difficult','سخت'],['beautiful','زیبا'],
+  ['happy','خوشحال'],['sad','ناراحت'],['help','کمک'],['question','سوال'],['answer','جواب'],
+  ['language','زبان'],['country','کشور'],['city','شهر'],['house','خانه'],['car','ماشین'],
+  ['phone','تلفن'],['computer','رایانه'],['internet','اینترنت'],['message','پیام'],['search','جستجو'],
+  ['learn','یاد گرفتن'],['read','خواندن'],['write','نوشتن'],['speak','صحبت کردن'],['listen','گوش دادن'],
+  ['understand','فهمیدن'],['start','شروع'],['stop','توقف'],['open','باز کردن'],['close','بستن'],
+  ['yes','بله'],['no','نه'],['ok','باشه'],['artificial intelligence','هوش مصنوعی'],
+  ['machine learning','یادگیری ماشین'],['translation','ترجمه'],['translator','مترجم'],
+  ['dictionary','واژه‌نامه'],['proof','اثبات'],['truth','حقیقت'],['logic','منطق'],
+  ['philosophy','فلسفه'],['math','ریاضی'],['science','علم'],['research','پژوهش'],['model','مدل']
+];
+const TRANS_MAP = (() => {
+  const m = new Map();
+  TRANS_SEED.forEach(([en, fa]) => {
+    m.set(normalizeFa(en), { en, fa });
+    m.set(normalizeFa(fa), { en, fa });
+  });
+  return m;
+})();
+
+function translateLocal(text, from, to){
+  const tokens = tokenize(text);
+  const out = [], unknown = [];
+  let known = 0;
+  for(const tk of tokens){
+    const key = normalizeFa(tk);
+    const hit = TRANS_MAP.get(key);
+    if(hit){
+      out.push(to === 'fa' ? hit.fa : hit.en);
+      known++;
+    } else {
+      out.push(tk); unknown.push(tk);
+    }
+  }
+  return { text: out.join(' '), unknown, coverage: tokens.length ? known / tokens.length : 0 };
+}
+
+const languageTranslation = {
+  id:'language.translation', version:'1.0.0',
+  domains:['translation','language'], capabilities:['translate','glossary','normalize'],
+  deterministic:true, sideEffects:false,
+  description:'ترجمهٔ محلی با واژه‌نامهٔ داخلی، بدون API خارجی',
+  handler: async (args, ctx) => {
+    const q = String(args.query || '');
+    const isTrans = args.intent && args.intent.domains.includes('translation') || /ترجمه|translate/i.test(q);
+    if(!isTrans) return { claims: [], evidence: [], confidence: 0.1, meta:{ applicable:false } };
+
+    let text = args.text || '';
+    if(!text){
+      const m = q.match(/(?:ترجمه(?: کن)?|translate)\s*[:\-]?\s*(.+)/i);
+      if(m) text = m[1].replace(/\s+to\s+(?:persian|farsi|english).*$/i,'').trim();
+    }
+    if(!text) return { claims: [], evidence: [], confidence: 0.1 };
+
+    const from = args.from || (args.intent.lang === 'fa' ? 'fa' : 'en');
+    const to = args.to || (from === 'fa' ? 'en' : 'fa');
+    const r = translateLocal(text, from, to);
+    const conf = clamp(0.45 + 0.5 * r.coverage);
+    const evId = ctx.id('e');
+    const claimText = 'ترجمهٔ «' + text + '» به ' + (to === 'fa' ? 'فارسی' : 'انگلیسی') + ': «' + r.text + '»' +
+      (r.unknown.length ? ' (ناشناخته: ' + r.unknown.join('، ') + ')' : '');
+    return {
+      claims: [{ id: ctx.id('c'), module:'language.translation', text: claimText,
+        textEn: 'Translation of "' + text + '" to ' + to + ': "' + r.text + '"' + (r.unknown.length ? ' (unknown: ' + r.unknown.join(', ') + ')' : ''),
+        confidence: conf, evidence:[evId] }],
+      evidence: [{ id: evId, source:'local:translation.glossary', detail: text, strength: conf }],
+      confidence: conf
+    };
+  }
+};
+
+/* 3) philosophy.analysis */
+const PHIL = {
+  concepts: {
+    proof: {

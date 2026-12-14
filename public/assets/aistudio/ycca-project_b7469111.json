@@ -1,0 +1,238 @@
+{
+  "project": {
+    "name": "Yazdi-YCCA-APCA-Lab",
+    "aliases": ["YCCA", "YCCA-APCA", "NLC Hybrid-Plus", "Ycca-google-ai-Flat"],
+    "fullName": "YCCA-APCA Research Laboratory — Neural Language Core + Adaptive Policy / Cognitive Architecture Lab",
+    "version": {
+      "package": "1.0.0",
+      "nlc": "5.5.0",
+      "datasetManifest": "5.5.0"
+    },
+    "author": "Alireza Pourhossein Yazdi (Alireza Yazdi)",
+    "publishedLab": "https://alirezasyazdi941-hash.github.io/YCCA-APCA/",
+    "description": "Browser-native research laboratory: (1) YCCA NLC Hybrid-Plus — Persian-first bilingual multi-task neural LM trainable fully in-browser with continual experience replay, ONNX export, benchmarks; (2) APCA Lab — controlled strategy-selection experiments (16-d features, 6 strategy classes, conditions A–D, ablation, statistics, scientific reports); (3) embeddable floating chat widget running local Qwen via Transformers.js/ONNX. Offline-capable PWA; flat GitHub Pages layout; optional Express static server for WASM assembly.",
+    "license": "project files as published by author",
+    "runtime": "Browser ES modules; optional node server.js for local static + WASM part assembly",
+    "deploy": "Flat files to GitHub Pages root (see MOBILE_GITHUB_PAGES_GUIDE.md)"
+  },
+  "components": {
+    "nlcHybridPlus": {
+      "role": "Neural Language Core — train/eval multi-task bilingual model in browser",
+      "entry": ["nlc.html", "nlc-app.js"],
+      "version": "5.5.0",
+      "modelClass": "NLCHybridModel",
+      "trainer": "HybridTrainingEngine",
+      "tokenizer": "BilingualTokenizer (FA/EN, ZWNJ-aware, Persian normalization)",
+      "tensor": "Tensor + AutogradTape + AdamWOptimizer + SeededRNG (nlc-tensor.js)",
+      "continual": "ContinualLearningController + ExperienceLearningAdapter (EWC + verified replay)",
+      "export": "exportModelToOnnxBytes / validateOnnxBinary / verifyOnnxNumericalConsistency",
+      "storageDb": "IndexedDB ycca-neural-db v2 (checkpoints, datasets, experiences, reports)"
+    },
+    "apcaLab": {
+      "role": "Adaptive Policy / Cognitive Architecture experiments",
+      "entry": "index.html (YCCA console + APCA lab)",
+      "datasetSchema": "ycca-apca-dataset/v2",
+      "features": "16-d CANONICAL_FEATURE_REGISTRY in [0,1]",
+      "strategies": 6,
+      "labelMap": {
+        "0": "direct_answer",
+        "1": "knowledge_retrieval",
+        "2": "tool_calculation",
+        "3": "independent_verification",
+        "4": "clarification",
+        "5": "abstention"
+      },
+      "experiments": "Controlled conditions A–D, ablation, capacity study, scientific reports"
+    },
+    "widget": {
+      "file": "widget.js",
+      "role": "Single-script floating chat embed for third-party sites",
+      "modes": ["local (engine.html iframe + on-device Qwen)", "server (SSE)", "lite (built-in KB)"],
+      "defaultModel": "onnx-community/Qwen2.5-0.5B-Instruct (or 1.5B)",
+      "attrs": ["data-lang", "data-title", "data-position", "data-mode", "data-engine", "data-model", "data-model-host", "data-autoload"]
+    },
+    "engineBridge": {
+      "files": ["engine.html", "bridge.js"],
+      "role": "Hidden iframe engine for widget local mode"
+    },
+    "pwa": {
+      "files": ["sw.js", "manifest.webmanifest", "pwa-*.png", "apple-touch-icon.png", "icon*.png/svg"]
+    },
+    "server": {
+      "file": "server.js",
+      "role": "Express static host; assembles split ONNX WASM parts if needed"
+    }
+  },
+  "nlcArchitecture": {
+    "presets": {
+      "tiny": {"params": "~test", "dModel": 32, "nHeads": 2, "nLayers": 1, "dFF": 64, "vocab": 512, "maxSeqLen": 48, "memSlots": 16},
+      "small": {"params": "~4.5M", "dModel": 256, "nHeads": 4, "nLayers": 2, "dFF": 768, "vocab": 2048, "maxSeqLen": 128, "memSlots": 512},
+      "medium": {"params": "~13M", "dModel": 512, "nHeads": 8, "nLayers": 4, "dFF": 1536, "vocab": 4096, "maxSeqLen": 128, "memSlots": 1024},
+      "large": {"params": "~31M", "dModel": 640, "nHeads": 8, "nLayers": 6, "dFF": 2048, "vocab": 8192, "maxSeqLen": 128, "memSlots": 2048},
+      "xl": {"params": "~50M", "dModel": 640, "nHeads": 8, "nLayers": 8, "dFF": 2304, "vocab": 8192, "maxSeqLen": 128, "memSlots": 2048}
+    },
+    "trainingObjectives": [
+      "multitask (CLM + Semantic + Relation + Reasoning + Uncertainty)",
+      "clm", "mlm", "contrastive", "relation", "reasoning", "qa", "uncertainty", "continual (verified replay + EWC)"
+    ],
+    "specialTokens": ["<pad>", "<unk>", "<bos>", "<eos>", "<mask>", "<sep>", "<en>", "<fa>", "<zwnj>", "<ans>"],
+    "categories": [
+      "nature_animals", "science_physics", "computing_ai", "daily_life", "spatial_motion",
+      "finance_institution", "food_material", "emotion_cognition", "general_concept",
+      "time_logic", "translation_pair", "negative_contradiction"
+    ],
+    "relations": [
+      "is_a", "capable_of", "used_for", "part_of", "located_at", "causes",
+      "synonym_of", "antonym_of", "translation_of"
+    ],
+    "reasoningClasses": ["yes", "no", "unknown"]
+  },
+  "datasets": {
+    "nlcIngestionFormats": ["JSONL", "JSON (ycca-nlc-dataset/v2, legacy 1.0, APCA v2, plain array)", "CSV", "TXT→raw_lm_pretraining only"],
+    "nlcTasks": [
+      "raw_lm_pretraining",
+      "semantic_learning",
+      "relation_extraction",
+      "reasoning",
+      "contextual_qa",
+      "uncertainty",
+      "instruction_following",
+      "bilingual_parallel"
+    ],
+    "splits": ["train", "validation/val", "test", "ood"],
+    "antiLeakage": [
+      "raw_lm_pretraining isolated; never test/ood",
+      "continual replay blocks unverified or val/test/ood origins",
+      "Persian normalization + SHA-256 fingerprinting before hashing",
+      "zero silent fallback on empty/invalid schemas"
+    ],
+    "bundled": {
+      "ds200kManifest": "ds200k-manifest.v1.json — target 200k Persian-first collection (80k raw LM + task buckets)",
+      "nlcHybridStarter": "nlc-hybrid-starter.jsonl",
+      "logic": ["nlc-logic-train.json", "nlc-logic-val.json", "nlc-logic-v2-train.json", "nlc-logic-v2-val.json"],
+      "reasoningCore": {
+        "train": "nlc-reason-core-train (4000)",
+        "val": "nlc-reason-core-val (500)",
+        "ood": "nlc-reason-core-ood (300)",
+        "families": ["syllogism", "conditional", "order", "disjunction"],
+        "depth": "1–3 train/val; 4–5 OOD; labels solver-verified"
+      },
+      "reasoningScale": {
+        "train": "nlc-reason-scale-train (20000)",
+        "val": "nlc-reason-scale-val (2000)",
+        "ood": "nlc-reason-scale-ood (500)"
+      },
+      "yccaReason600": "ycca-reason-600.jsonl",
+      "strategySelection": "strategy-selection-dataset.v2.json (96 synthetic samples, 6 classes, 16 features, zero split overlap)",
+      "experienceMemory": "experience-memory.v1.json",
+      "scientistEnriched": "ycca-scientist-enriched_*.json"
+    },
+    "generators": ["gen_nlc_logic.py", "gen_nlc_reason.py", "verify_reason.py", "ycca-datagen.html/js"]
+  },
+  "apcaFeatures": {
+    "count": 16,
+    "range": "[0, 1]",
+    "registryNote": "CANONICAL_FEATURE_REGISTRY with neutral vector via getFeatureNeutralVector()",
+    "examples": [
+      "0 ambiguity",
+      "1 evidence_strength",
+      "2 retrieval_relevance",
+      "3 arithmetic_need",
+      "4 tool_requirement (and remaining canonical cognitive features through index 15)"
+    ]
+  },
+  "benchmarksAndStats": {
+    "nlc": {
+      "apis": ["runHybridBenchmarkSuite", "evaluateModelDimensions", "formatBenchmarkMarkdown"],
+      "tests": ["runNlcTestSuite", "tests.html", "run-tests.mjs", "ycca-logic-tests.mjs"]
+    },
+    "statistics": [
+      "mean", "stdSample", "confidenceInterval95",
+      "pairedTTest", "wilcoxonSignedRank",
+      "holmBonferroni", "brierScore", "expectedCalibrationError"
+    ]
+  },
+  "storage": {
+    "indexedDb": {
+      "name": "ycca-neural-db",
+      "version": 2,
+      "stores": ["checkpoints", "datasets", "experiences", "reports"]
+    },
+    "apis": [
+      "saveCheckpoint", "loadLatestCheckpoint", "listCheckpoints", "deleteCheckpoint",
+      "saveDatasetMetadata", "listDatasetMetadata",
+      "saveReport", "listReports"
+    ]
+  },
+  "buildArtifacts": {
+    "appBundles": ["src-Bu3iPJYJ.js", "benchmarkSuite-*.js/css", "apcaWorker-*.js", "transformers.web-*.js"],
+    "onnxWasm": [
+      "ort-wasm-simd-threaded.asyncify-*.wasm.part00",
+      "ort-wasm-simd-threaded.asyncify-*.wasm.part01"
+    ],
+    "note": "WASM split parts are concatenated at runtime (or by server.js)"
+  },
+  "docs": [
+    "README.md",
+    "SCHEMA.md (APCA dataset + 16-feature registry)",
+    "DATASET_SCHEMA.md (NLC Hybrid-Plus v5.5 ingestion)",
+    "BENCHMARK_CONFIGS.md",
+    "REASONING_DATA.md",
+    "TRAINING_GUIDE.md",
+    "REPORT_TEMPLATE.md",
+    "CHANGELOG.md",
+    "MOBILE_GITHUB_PAGES_GUIDE.md"
+  ],
+  "modules": {
+    "nlc-app.js": "NLC UI application shell",
+    "nlc-model.js": "NLCHybridModel",
+    "nlc-trainer.js": "HybridTrainingEngine",
+    "nlc-tokenizer.js": "BilingualTokenizer, normalizePersianText",
+    "nlc-tensor.js": "Tensor, AutogradTape, AdamW, SeededRNG",
+    "nlc-datasetManager.js": "HybridDatasetManager, VALID_TASKS, sha256Hex",
+    "nlc-continual.js": "ContinualLearningController, ExperienceLearningAdapter",
+    "nlc-reasoning.js": "evaluateReasoning",
+    "nlc-statistics.js": "calibration + inferential stats",
+    "nlc-storage.js": "IndexedDB checkpoint/dataset/report API",
+    "nlc-benchmarkLab.js": "hybrid benchmark suite",
+    "nlc-onnxExport.js": "ONNX export + numerical verify",
+    "nlc-tests.js": "runNlcTestSuite",
+    "nlc-constants.js": "NLC_VERSION, PRESETS, CATEGORIES, RELATIONS, OBJECTIVES",
+    "nlc-headless.js": "startHeadlessBridge",
+    "ycca-logic.js": "logic dataset / evaluation UI helpers",
+    "ycca-datagen.js": "data generation UI",
+    "widget.js": "embeddable chat",
+    "bridge.js": "engine iframe bridge",
+    "server.js": "optional Express host"
+  },
+  "exports": {
+    "nlc-constants": ["NLC_VERSION", "PRESETS", "CATEGORIES", "RELATIONS", "REASONING_CLASSES", "SPECIAL", "SPECIAL_IDS", "TRAINING_OBJECTIVES", "INDEXED_DB_CONFIG"],
+    "nlc-model": ["NLCHybridModel"],
+    "nlc-trainer": ["HybridTrainingEngine", "getMemoryTelemetry"],
+    "nlc-tokenizer": ["BilingualTokenizer", "normalizePersianText"],
+    "nlc-tensor": ["Tensor", "AutogradTape", "AdamWOptimizer", "SeededRNG", "clipGradNorm", "probeExecutionCapabilities", "zeroGradParams"],
+    "nlc-datasetManager": ["HybridDatasetManager", "VALID_TASKS", "normalizeSplitName", "sha256Hex"],
+    "nlc-continual": ["ContinualLearningController", "ExperienceLearningAdapter"],
+    "nlc-reasoning": ["evaluateReasoning", "questionOnly", "splitAnswer"],
+    "nlc-statistics": ["mean", "stdSample", "confidenceInterval95", "pairedTTest", "wilcoxonSignedRank", "holmBonferroni", "brierScore", "expectedCalibrationError"],
+    "nlc-storage": ["saveCheckpoint", "loadLatestCheckpoint", "listCheckpoints", "deleteCheckpoint", "saveDatasetMetadata", "listDatasetMetadata", "saveReport", "listReports"],
+    "nlc-benchmarkLab": ["runHybridBenchmarkSuite", "evaluateModelDimensions", "formatBenchmarkMarkdown"],
+    "nlc-onnxExport": ["exportModelToOnnxBytes", "validateOnnxBinary", "verifyOnnxNumericalConsistency"],
+    "nlc-tests": ["runNlcTestSuite"],
+    "nlc-headless": ["startHeadlessBridge"]
+  },
+  "scientificPractice": {
+    "reportTemplate": "REPORT_TEMPLATE.md — separates Measured Findings from Interpretation; SHA-256 provenance; hyperparameter snapshots",
+    "epistemicRules": [
+      "Synthetic results must not be presented as real-world validation",
+      "Forgetting monitor reports n and marks inconclusive when n < 30",
+      "Train Total vs Val (LM+Dom) losses labelled distinctly (not falsely comparable)"
+    ]
+  },
+  "limitations": [
+    "Browser training constrained by device memory/CPU; presets from tiny (~test) to xl (~50M)",
+    "200k corpus is a supervised/task milestone, not a claim of sufficient general-purpose pretraining",
+    "Widget local mode downloads multi-hundred-MB ONNX models to the visitor browser",
+    "WASM runtime split across part00/part01 must be present or assembled by server"
+  ]
+}
