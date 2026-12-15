@@ -1,19 +1,20 @@
 /**
- * Unified Cognitive Architecture Orchestrator (YCCA Cognitive Core · Stage 11–17).
+ * Unified Cognitive Architecture Orchestrator (YCCA Cognitive Core · EmbeddingCortex Edition).
  *
  * Connects:
- *   ModuleRegistry + 36 Composite Capabilities + Tool RAG + APCA 16-Feature Router +
- *   PlanExecutor + CognitiveWorkspace + Hybrid MetacognitiveSupervisor +
- *   CognitiveMemoryStore (ECE/Brier) + LocalKnowledgeIndex + NLCCortexAdapter +
- *   Web Worker Isolation.
+ *   EmbeddingCortex + ModuleRegistry + 36 Composite Capabilities + Tool RAG +
+ *   APCA 16-Feature Router + PlanExecutor + CognitiveWorkspace +
+ *   Hybrid MetacognitiveSupervisor + CognitiveMemoryStore (Dual ECE/Brier) +
+ *   LocalKnowledgeIndex + NLCCortexAdapter + Dedicated Web Worker Isolation.
  *
- * Strictly local, offline, and additive (preserves all existing YCCA exports).
+ * Strictly local, offline, and backward-compatible. Zero external network calls.
  * @module ycca-cog-core
  */
 
 import { initializeNlcCortexAdapter, NLCCortexAdapter } from './nlc-cog-adapter.js';
 import { APCARouter } from './ycca-apca-router.js';
 import { CognitiveMemoryStore } from './ycca-cog-memory.js';
+import { EmbeddingCortex } from './ycca-embed-core.js';
 import { MetacognitiveSupervisor, PlanExecutor } from './ycca-executor.js';
 import { loadLocalCorpusExtensions, registerCoreModules } from './ycca-modules.js';
 import { ModuleRegistry } from './ycca-registry.js';
@@ -25,10 +26,15 @@ export class CognitiveOrchestrator {
     this.memory = options.memory || new CognitiveMemoryStore();
     this.nlcAdapter = options.nlcAdapter || new NLCCortexAdapter(options.nlcProvider || null);
     this.nlcProvider = options.nlcProvider || this.nlcAdapter;
-    this.router = new APCARouter(this.registry, { nlcProvider: this.nlcAdapter });
+    this.embeddingCortex = options.embeddingCortex || new EmbeddingCortex({ nlcAdapter: this.nlcAdapter });
+    this.router = new APCARouter(this.registry, {
+      nlcProvider: this.nlcAdapter,
+      embeddingCortex: this.embeddingCortex,
+    });
     this.executor = new PlanExecutor(this.registry);
     this.supervisor = new MetacognitiveSupervisor();
     this.knowledgeIndex = null;
+    this.naderStore = null;
     this._initialized = false;
     this._worker = null;
     this._workerSeq = 0;
@@ -43,13 +49,25 @@ export class CognitiveOrchestrator {
     }
     if (this.nlcAdapter.getStatus().loaded) {
       this.memory.attachNlcModel(this.nlcAdapter.model);
+      this.embeddingCortex.setNlcAdapter(this.nlcAdapter);
     }
 
     const extraDocs = hydrateCorpora ? await loadLocalCorpusExtensions() : [];
-    const { knowledgeIndex } = registerCoreModules(this.registry, extraDocs, {
+    const { knowledgeIndex, naderStore } = registerCoreModules(this.registry, extraDocs, {
       nlcAdapter: this.nlcAdapter,
+      embeddingCortex: this.embeddingCortex,
     });
     this.knowledgeIndex = knowledgeIndex;
+    this.naderStore = naderStore || null;
+    this.embeddingCortex = knowledgeIndex.cortex;
+    this.memory.attachEmbeddingCortex(this.embeddingCortex);
+    this.router.setEmbeddingCortex(this.embeddingCortex);
+
+    try {
+      await this.knowledgeIndex.loadFromStorage();
+    } catch {
+      // Non-fatal on fresh profile
+    }
 
     if (hydrateMemoryStats) {
       try {
@@ -73,6 +91,7 @@ export class CognitiveOrchestrator {
     this.router.nlcProvider = this.nlcAdapter;
     this.memory.attachNlcModel(this.nlcAdapter.model);
     if (this.knowledgeIndex) this.knowledgeIndex.setNlcAdapter(this.nlcAdapter);
+    else this.embeddingCortex.setNlcAdapter(this.nlcAdapter);
     return this.nlcAdapter.getStatus();
   }
 
@@ -80,6 +99,7 @@ export class CognitiveOrchestrator {
     const status = await this.nlcAdapter.loadFromIndexedDB({ fallbackInitPreset });
     this.memory.attachNlcModel(this.nlcAdapter.model);
     if (this.knowledgeIndex) this.knowledgeIndex.setNlcAdapter(this.nlcAdapter);
+    else this.embeddingCortex.setNlcAdapter(this.nlcAdapter);
     if (this._worker) {
       this._worker.postMessage({ type: 'connect_nlc', fallbackInitPreset });
     }
@@ -91,7 +111,30 @@ export class CognitiveOrchestrator {
   }
 
   getCorpusStats() {
-    return this.knowledgeIndex ? this.knowledgeIndex.getStats() : { totalChunks: 0, skippedEvalLeakage: 0, uniqueTerms: 0, hybridNlcActive: false };
+    return this.knowledgeIndex
+      ? this.knowledgeIndex.getStats()
+      : { totalChunks: 0, skippedEvalLeakage: 0, uniqueTerms: 0, hybridNlcActive: false };
+  }
+
+  getEmbeddingHealth() {
+    return this.embeddingCortex.health();
+  }
+
+  async fitWhitening() {
+    if (!this._initialized) await this.init({ hydrateCorpora: false });
+    const w = await this.embeddingCortex.fitAndApplyWhitening();
+    if (this._worker) {
+      this._worker.postMessage({ type: 'fit_whitening' });
+    }
+    return w ? { applied: true, version: w.W_version, dim: w.dim } : { applied: false };
+  }
+
+  async recordFeedback(caseId, accepted, meta = {}) {
+    const summary = await this.embeddingCortex.recordFeedback(caseId, accepted, meta);
+    if (this._worker) {
+      this._worker.postMessage({ type: 'feedback', caseId, accepted, meta });
+    }
+    return summary;
   }
 
   async ingestLocalCorpusText(rawText, filename = 'corpus.txt', { persist = true } = {}) {
@@ -118,7 +161,33 @@ export class CognitiveOrchestrator {
     const plan = this.router.route(query, {
       ...options,
       memoryMatches: similarExperiences,
+      embeddingCortex: this.embeddingCortex,
     });
+
+    // Plan pattern reuse: promote effective modules recalled from verified past experience
+    const bestPrior = similarExperiences.find(
+      (s) => s.similarity >= 0.72 && s.experience?.verdict === 'accept' && !s.experience?.rejected
+    );
+    if (bestPrior && Array.isArray(bestPrior.experience.modulesEffective)) {
+      plan.reusedPattern = {
+        experienceId: bestPrior.experience.id,
+        similarity: bestPrior.similarity,
+        modules: bestPrior.experience.modulesEffective,
+      };
+      for (const mId of bestPrior.experience.modulesEffective) {
+        if (!plan.steps.some((st) => st.moduleId === mId) && this.registry.get(mId)?.manifest?.enabled) {
+          plan.steps.push({
+            stepId: `step_${plan.steps.length + 1}`,
+            moduleId: mId,
+            capability: this.registry.get(mId).manifest.capabilities[0],
+            input: { query, intent: plan.strategy, lang, style: options.style || 'neutral' },
+            parallelGroup: 'g2',
+            sideEffectApproval: Boolean(options.allowSideEffects),
+            fromMemoryReuse: true,
+          });
+        }
+      }
+    }
 
     const workspace = new CognitiveWorkspace({
       goal: String(query || ''),
@@ -133,9 +202,13 @@ export class CognitiveOrchestrator {
       allowSideEffects: Boolean(options.allowSideEffects),
       onStepEvent: options.onStepEvent,
       nlcAdapter: this.nlcAdapter,
+      embeddingCortex: this.embeddingCortex,
     });
 
-    const supervisorResult = this.supervisor.evaluate(plan, workspace, options);
+    const supervisorResult = this.supervisor.evaluate(plan, workspace, {
+      ...options,
+      embeddingCortex: this.embeddingCortex,
+    });
     const answer = workspace.synthesize(supervisorResult, { lang, nlcAdapter: this.nlcAdapter });
     const elapsedMs = Number(
       ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0).toFixed(2)
@@ -146,14 +219,21 @@ export class CognitiveOrchestrator {
     const usedFallback = workspace.toolTraces.some((t) => t.usedFallback);
     const nlcStatus = this.nlcAdapter.getStatus();
 
+    const ragTraceObj = workspace.toolTraces.find((t) => t.moduleId === 'knowledge.rag')?.meta || null;
+    const retrievalConfidence = ragTraceObj?.retrievalTrace?.[0]?.calibratedConfidence ?? supervisorResult.confidence;
+
     const experience = await this.memory.saveExperience({
       query,
       intent: plan.strategy,
+      lang,
+      domain: plan.domains?.[0] || 'general',
       modulesExecuted,
       modulesEffective,
       strategy: plan.strategy,
       verdict: supervisorResult.verdict,
       confidence: supervisorResult.confidence,
+      retrievalConfidence,
+      answerConfidence: supervisorResult.confidence,
       answer,
       elapsedMs,
       success: supervisorResult.verdict === 'accept' || supervisorResult.verdict === 'independent_verification',
@@ -170,6 +250,7 @@ export class CognitiveOrchestrator {
     }
 
     const telemetry = await this.memory.getTelemetrySummary();
+    const embeddingHealth = this.getEmbeddingHealth();
     return {
       ok: true,
       query,
@@ -183,6 +264,9 @@ export class CognitiveOrchestrator {
       nlcStatus,
       corpusStats: this.getCorpusStats(),
       telemetry,
+      embeddingHealth,
+      retrievalTrace: ragTraceObj?.retrievalTrace || [],
+      toolScores: plan.meta?.tool_scores || [],
       moduleStats: this.registry.getStats(),
     };
   }
@@ -272,7 +356,6 @@ export class CognitiveOrchestrator {
 
   /**
    * Safely install a module from a local JS file text (zero network access).
-   * The JS module must export `manifest` and `handler` (or default { manifest, handler }).
    */
   async installLocalModuleFromCode(codeText, filename = 'local-module.js') {
     const code = String(codeText || '');
@@ -319,6 +402,7 @@ export {
   APCARouter,
   CognitiveMemoryStore,
   CognitiveWorkspace,
+  EmbeddingCortex,
   initializeNlcCortexAdapter,
   MetacognitiveSupervisor,
   ModuleRegistry,

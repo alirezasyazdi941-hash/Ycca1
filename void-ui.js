@@ -1,7 +1,8 @@
 /**
- * Stage 9 & Stage 11–16: VOID / Obsidian Ice UI Controller
- * Responsive mobile/desktop detection, FA/EN RTL/LTR switching, Worker-isolated execution,
- * NLC Cortex status & connect action, Local RAG ingestion, ECE/Brier telemetry & Markdown export.
+ * Stage 9 & Stage 11–18: VOID / Obsidian Ice UI Controller
+ * Responsive mobile/tablet/desktop detection, FA/EN RTL/LTR switching, Worker-isolated execution,
+ * NLC Cortex status & connect action, Embedding Health diagnostics, Retrieval Trace inspector,
+ * Whitening trigger, online Calibration accept/reject feedback, and Markdown export.
  */
 
 import { APCA_FEATURE_NAMES } from './ycca-apca-router.js';
@@ -19,16 +20,20 @@ const I18N = {
     ws: 'ردپای فضای کاری مشترک',
     claims: 'ادعاها (Claims)',
     evidence: 'شواهد و ارجاعات (Evidence)',
+    retrieval: 'ردپای بازیابی (BM25F · Dense · RRF · CSLS · PPR)',
     conflicts: 'تعارض‌ها (Conflicts)',
     traces: 'گام‌های اجرا (Tool Traces)',
     gutter: 'ناظر فراشناختی و APCA',
+    health: 'سلامت قشر Embedding',
     feat: '۱۶ ویژگی استاندارد APCA',
     mem: 'حافظهٔ تجربه‌های اخیر',
     sideFx: 'مجوز اثرات جانبی',
     run: 'اجرا',
     runSample: 'اجرای نمونه',
     connectNlc: 'اتصال NLC',
+    fitWhite: 'بهینه‌سازی Whitening',
     exportMd: 'گزارش Markdown',
+    fbLbl: 'بازخورد کالیبراسیون:',
   },
   en: {
     title: 'YCCA · VOID COGNITIVE WORKSPACE',
@@ -39,27 +44,34 @@ const I18N = {
     ws: 'Workspace Trace',
     claims: 'Claims',
     evidence: 'Evidence',
+    retrieval: 'Retrieval Trace (BM25F · Dense · RRF · CSLS · PPR)',
     conflicts: 'Conflicts',
     traces: 'Tool Traces',
     gutter: 'Metacognitive Gutter',
+    health: 'Embedding Health',
     feat: 'APCA 16 Features',
     mem: 'Recent Experiences',
     sideFx: 'Allow Side Effects',
     run: 'Run',
     runSample: 'Run Sample',
     connectNlc: 'Connect NLC',
+    fitWhite: 'Fit Whitening',
     exportMd: 'Export MD Report',
+    fbLbl: 'Calibration Feedback:',
   },
 };
 
 let currentLang = 'fa';
+let lastRunResult = null;
 const moduleStates = new Map();
 const orchestrator = new CognitiveOrchestrator();
 
 function updateDeviceMode() {
-  const isMobile = window.innerWidth <= 980;
-  document.body.dataset.device = isMobile ? 'mobile' : 'desktop';
-  el('meta-device').textContent = `device: ${isMobile ? 'mobile' : 'desktop'}`;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const tier = w <= 640 ? 'mobile' : w <= 1024 ? 'tablet' : 'desktop';
+  document.body.dataset.device = tier;
+  el('meta-device').textContent = `device: ${tier} (${w}×${h})`;
 }
 
 function applyLang(lang) {
@@ -75,16 +87,31 @@ function applyLang(lang) {
   el('t-ws-title').textContent = t.ws;
   el('t-claims-title').textContent = t.claims;
   el('t-evidence-title').textContent = t.evidence;
+  el('t-retrieval-title').textContent = t.retrieval;
   el('t-conflicts-title').textContent = t.conflicts;
   el('t-traces-title').textContent = t.traces;
   el('t-gutter-title').textContent = t.gutter;
+  el('t-health-title').textContent = t.health;
   el('t-feat-title').textContent = t.feat;
   el('t-mem-title').textContent = t.mem;
   el('t-side-fx').textContent = t.sideFx;
   el('btn-run').textContent = t.run;
   el('btn-sample-run').textContent = t.runSample;
   el('btn-connect-nlc').textContent = t.connectNlc;
+  el('btn-fit-whitening').textContent = t.fitWhite;
   el('btn-export-md').textContent = t.exportMd;
+  el('t-feedback-lbl').textContent = t.fbLbl;
+}
+
+function renderEmbeddingHealth(healthOverride = null) {
+  const h = healthOverride || orchestrator.getEmbeddingHealth();
+  el('meta-embed').textContent = `embed: ${h.method} (${h.indexType}, rank=${h.effectiveRank}/${h.dim})`;
+  const warnTxt = h.warnings?.length ? h.warnings.join(' | ') : 'healthy';
+  el('embedding-health-box').textContent =
+    `method=${h.method} · index=${h.indexType} (${h.indexSize} vecs · f16 OPFS)\n` +
+    `anisotropy=${h.anisotropy} · effectiveRank=${h.effectiveRank}/${h.dim}\n` +
+    `hubness=${h.hubness} · oovRate=${(h.oovRate * 100).toFixed(1)}%\n` +
+    `whitening=${h.whiteningActive ? h.whiteningVersion : 'off'} · status=${warnTxt}`;
 }
 
 function renderNlcHeader() {
@@ -135,7 +162,7 @@ function renderModuleRail() {
   renderNlcHeader();
 }
 
-function renderList(containerId, items, formatter, emptyText) {
+function renderList(containerId, items, renderItemFn, emptyText) {
   const ul = el(containerId);
   ul.innerHTML = '';
   if (!items || items.length === 0) {
@@ -148,12 +175,13 @@ function renderList(containerId, items, formatter, emptyText) {
   for (const item of items) {
     const li = document.createElement('li');
     li.className = 'void-item';
-    li.textContent = formatter(item);
+    renderItemFn(li, item);
     ul.appendChild(li);
   }
 }
 
 function renderRunResult(res) {
+  lastRunResult = res;
   const sup = res.supervisor;
   const ws = res.workspace;
   const banner = el('verdict-banner');
@@ -163,33 +191,67 @@ function renderRunResult(res) {
     `coverage=${sup.evidenceCoverage} · elapsed=${res.elapsedMs}ms`;
 
   const stepSummary = (res.plan.steps || []).map((s) => `${s.stepId}:${s.moduleId}`).join(' → ') || 'none (direct gate)';
+  const reuseTag = res.plan.reusedPattern ? ` · reusedPattern=${res.plan.reusedPattern.experienceId}` : '';
   el('plan-dsl-line').textContent =
-    `Plan DSL: ${stepSummary} · Budget: ${ws.budget?.stepsUsed || 0}/${ws.budget?.maxSteps || 8} steps (${ws.budget?.elapsedMs || 0}ms)`;
+    `Plan DSL: ${stepSummary} · Budget: ${ws.budget?.stepsUsed || 0}/${ws.budget?.maxSteps || 8} steps (${ws.budget?.elapsedMs || 0}ms)${reuseTag}`;
 
   el('answer-output').textContent = res.answer || '';
+  el('feedback-status').textContent = '';
 
   renderList(
     'claims-list',
     ws.claims,
-    (c) => `[${c.id}] (${c.module} · ${Math.round(c.confidence * 100)}%) ${currentLang === 'en' && c.textEn ? c.textEn : c.text}`,
+    (li, c) => {
+      const txt = currentLang === 'en' && c.textEn ? c.textEn : c.text;
+      li.appendChild(document.createTextNode(`[${c.id}] (${c.module} · ${Math.round(c.confidence * 100)}%) ${txt}`));
+      if (Array.isArray(c.evidence) && c.evidence.length > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'ev-ref';
+        badge.textContent = `ev:${c.evidence.join(',')}`;
+        li.appendChild(badge);
+      }
+    },
     '—'
   );
+
   renderList(
     'evidence-list',
     ws.evidence,
-    (e) => `[${e.id}] ${e.source} (${e.strength}): ${e.detail}`,
+    (li, e) => {
+      li.textContent = `[${e.id}] ${e.source} (${e.strength}): ${e.detail}`;
+    },
     '—'
   );
+
+  renderList(
+    'retrieval-trace-list',
+    res.retrievalTrace || [],
+    (li, r) => {
+      li.className = 'void-item mono-small';
+      li.textContent =
+        `${r.id} (${r.source}) · bm25Rank=${r.bm25Rank ?? '—'} · denseRank=${r.denseRank ?? '—'} · ` +
+        `RRF=${r.rrfScore ?? '—'} · CSLS=${r.cslsScore ?? '—'} · calConf=${r.calibratedConfidence ?? '—'} · ` +
+        `PPR=${r.pprContribution ?? 0} · MaxSim=${r.maxSimScore ?? '—'}`;
+    },
+    currentLang === 'fa' ? 'در این اجرا ماژول RAG فراخوانی نشد یا سندی بازیابی نگردید.' : 'No RAG retrieval trace in this run.'
+  );
+
   renderList(
     'conflicts-list',
     ws.conflicts,
-    (c) => `[${c.id}] ${c.type}: ${c.detail}`,
+    (li, c) => {
+      li.className = 'void-item conflict-highlight';
+      li.textContent = `[${c.id}] ${c.type}: ${c.detail}`;
+    },
     currentLang === 'fa' ? 'تعارضی شناسایی نشد.' : 'No conflicts detected.'
   );
+
   renderList(
     'traces-list',
     ws.toolTraces,
-    (t) => `${t.stepId} · ${t.moduleId} (${t.capability || ''}) -> ${t.status} [${t.ms}ms, claims=${t.claimsProduced ?? 0}]${t.error ? ` err=${t.error}` : ''}`,
+    (li, t) => {
+      li.textContent = `${t.stepId} · ${t.moduleId} (${t.capability || ''}) -> ${t.status} [${t.ms}ms, claims=${t.claimsProduced ?? 0}]${t.error ? ` err=${t.error}` : ''}`;
+    },
     '—'
   );
 
@@ -199,12 +261,17 @@ function renderRunResult(res) {
     `APCA Strategy: ${res.plan.strategy}\n` +
     `Effective Modules: ${(sup.effectiveModules || []).join(', ') || 'none'}\n` +
     `Reasons: ${(sup.reasons || []).join(' | ')}\n` +
-    `Epistemic Score: ${sup.epistemicScore}\n` +
+    `Epistemic Score: ${sup.epistemicScore} · OOD=${Boolean(res.plan.meta?.ood)} (shift=${res.plan.meta?.shiftScore ?? 0})\n` +
     `NLC Cortex: ${nlcStatus.loaded ? `loaded (${nlcStatus.checkpointName})` : 'deterministic-fallback'}\n` +
     `Worker: isolated · Corpus Chunks: ${cStats.totalChunks}`;
 
   el('gutter-warnings').textContent =
     sup.warnings?.length ? `Warnings: ${sup.warnings.join(' | ')}` : 'Warnings: none';
+
+  const topTools = (res.toolScores || []).slice(0, 5);
+  el('tool-scores-box').textContent = topTools.length
+    ? `Tool RAG top capabilities: ${topTools.map((t) => `${t.id}(${t.score})`).join(', ')}`
+    : '';
 
   const featDiv = el('apca-features');
   featDiv.innerHTML = '';
@@ -224,6 +291,7 @@ function renderRunResult(res) {
     featDiv.appendChild(row);
   });
 
+  renderEmbeddingHealth(res.embeddingHealth || null);
   renderModuleRail();
   void renderExperiencesAndTelemetry(res.telemetry);
 }
@@ -235,14 +303,17 @@ async function renderExperiencesAndTelemetry(telemetryOverride = null) {
   ]);
 
   el('calibration-summary').textContent =
-    `Calibration (N=${telemetry.totalExperiences}): ECE=${telemetry.ece} · Brier=${telemetry.brier} · ` +
-    `Accept=${Math.round(telemetry.acceptRate * 100)}% · Abstain=${Math.round(telemetry.abstentionRate * 100)}% · ` +
-    `Fallback=${Math.round(telemetry.fallbackRate * 100)}%`;
+    `Calibration (N=${telemetry.totalExperiences}):\n` +
+    `Answer ECE=${telemetry.answerEce ?? telemetry.ece} · Brier=${telemetry.answerBrier ?? telemetry.brier}\n` +
+    `Retrieval ECE=${telemetry.retrievalEce ?? telemetry.ece} · Brier=${telemetry.retrievalBrier ?? telemetry.brier}\n` +
+    `Accept=${Math.round(telemetry.acceptRate * 100)}% · Abstain=${Math.round(telemetry.abstentionRate * 100)}% · Fallback=${Math.round(telemetry.fallbackRate * 100)}%`;
 
   renderList(
     'memory-list',
     exps,
-    (e) => `[${e.verdict}] ${e.strategy} · ${e.query.slice(0, 44)} (${e.elapsedMs}ms)`,
+    (li, e) => {
+      li.textContent = `[${e.verdict}] ${e.strategy} · ${e.query.slice(0, 44)} (${e.elapsedMs}ms)`;
+    },
     currentLang === 'fa' ? 'هنوز تجربه‌ای ثبت نشده.' : 'No recorded experiences yet.'
   );
 }
@@ -278,6 +349,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   await orchestrator.init({ hydrateCorpora: true, hydrateMemoryStats: true, autoProbeNlc: true });
   renderModuleRail();
+  renderEmbeddingHealth();
   await renderExperiencesAndTelemetry();
 
   el('btn-lang').addEventListener('click', () => {
@@ -289,11 +361,39 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       await orchestrator.connectNlc({ fallbackInitPreset: 'small' });
       renderNlcHeader();
+      renderEmbeddingHealth();
       renderModuleRail();
     } finally {
       el('btn-connect-nlc').disabled = false;
     }
   });
+
+  el('btn-fit-whitening').addEventListener('click', async () => {
+    el('btn-fit-whitening').disabled = true;
+    try {
+      await orchestrator.fitWhitening();
+      renderEmbeddingHealth();
+    } finally {
+      el('btn-fit-whitening').disabled = false;
+    }
+  });
+
+  async function submitFeedback(accepted) {
+    if (!lastRunResult) return;
+    const rawScore = lastRunResult.retrievalTrace?.[0]?.rawCosine ?? lastRunResult.supervisor?.confidence ?? 0.5;
+    const summary = await orchestrator.recordFeedback(lastRunResult.experience?.id || `fb_${Date.now()}`, accepted, {
+      rawScore,
+      lang: lastRunResult.lang || currentLang,
+      domain: lastRunResult.plan?.domains?.[0] || 'general',
+      module: lastRunResult.supervisor?.effectiveModules?.[0] || 'knowledge.rag',
+    });
+    el('feedback-status').textContent = `saved (ECE=${summary.overall.ece}, Brier=${summary.overall.brier})`;
+    renderEmbeddingHealth();
+    await renderExperiencesAndTelemetry();
+  }
+
+  el('btn-fb-accept').addEventListener('click', () => void submitFeedback(true));
+  el('btn-fb-reject').addEventListener('click', () => void submitFeedback(false));
 
   el('btn-run').addEventListener('click', () => {
     void executeQuery(el('query-input').value);
@@ -332,6 +432,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       nlcStatus: orchestrator.getNlcStatus(),
       corpusStats: orchestrator.getCorpusStats(),
       moduleStats: orchestrator.registry.getStats(),
+      embeddingHealth: orchestrator.getEmbeddingHealth(),
     });
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -364,6 +465,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       el('corpus-status').textContent =
         `Added ${res.added} chunks (blocked eval leakage: ${res.skippedEvalLeakage}) · total=${res.totalChunks}`;
       renderNlcHeader();
+      renderEmbeddingHealth();
     } catch (err) {
       el('corpus-status').textContent = `Corpus error: ${String(err?.message || err)}`;
     }
@@ -379,6 +481,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // Auto-run initial sample query on load so workspace is immediately populated (Stage 16)
+  // Auto-run initial sample query on load
   void executeQuery(el('query-input').value);
 });

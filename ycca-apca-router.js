@@ -1,14 +1,12 @@
 /**
- * Stage 3: Tool RAG (BM25 + optional NLC embedding similarity) & APCA Hybrid Router.
+ * Stage 3+: Embedding-Powered Tool RAG & APCA Hybrid Router (16 Features + 6 Strategies)
  *
- * Computes the canonical 16 APCA features (matching SCHEMA.md),
- * selects one of the 6 canonical strategies:
- *   direct_answer | knowledge_retrieval | tool_calculation |
- *   independent_verification | clarification | abstention
- * and builds a deterministic Plan DSL (no reliance on fragile external function calling).
+ * Connects EmbeddingCortex + HybridRetriever + Memory + DistributionShift directly
+ * to APCA's 16 canonical features and scores all 36 composite capabilities + 7 modules.
  * @module ycca-apca-router
  */
 
+import { cosine } from './ycca-embed-meta.js';
 import { clamp01 } from './ycca-registry.js';
 
 export const APCA_STRATEGIES = Object.freeze([
@@ -53,20 +51,6 @@ function tokenize(s) {
   return normalizeQuery(s)
     .split(/[\s،,.;:!?؟()«»"'/\\]+/u)
     .filter((t) => t.length >= 2);
-}
-
-function cosineSim(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) return 0;
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  const denom = Math.sqrt(na) * Math.sqrt(nb);
-  return denom > 0 ? dot / denom : 0;
 }
 
 /**
@@ -142,8 +126,7 @@ export function detectQueryDomains(query) {
 }
 
 /**
- * Lightweight local Tool RAG: BM25-like term weighting + domain match + optional NLC embedding.
- * Returns a shortlist of 5 to 15 modules (or all available if fewer than 5 exist).
+ * Tool RAG: امتیازدهی هم‌زمان ماژول‌ها و ۳۶ توانمندی مرکب با BM25 + EmbeddingCortex/NLC
  */
 export function retrieveTools(registry, query, domains = [], options = {}) {
   const topK = Math.max(5, Math.min(15, Number(options.topK ?? 10)));
@@ -153,8 +136,8 @@ export function retrieveTools(registry, query, domains = [], options = {}) {
   const qTokens = tokenize(query);
   const domSet = new Set((domains || []).map((d) => String(d).toLowerCase()));
   const stats = registry.getStats();
+  const ec = options.embeddingCortex || null;
 
-  // Build IDF across module descriptors
   const docs = modules.map((m) => {
     const text = [
       m.id,
@@ -166,7 +149,7 @@ export function retrieveTools(registry, query, domains = [], options = {}) {
     const toks = tokenize(text);
     const tf = new Map();
     for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
-    return { manifest: m, toks, tf, len: toks.length || 1 };
+    return { manifest: m, text, toks, tf, len: toks.length || 1 };
   });
 
   const avgLen = docs.reduce((s, d) => s + d.len, 0) / Math.max(1, docs.length);
@@ -176,7 +159,9 @@ export function retrieveTools(registry, query, domains = [], options = {}) {
   }
 
   let qVec = null;
-  if (options.nlcOutput?.vector) {
+  if (ec) {
+    qVec = ec.embed(query).vec;
+  } else if (options.nlcOutput?.vector) {
     qVec = options.nlcOutput.vector;
   } else if (options.nlcModel && typeof options.nlcModel.embed === 'function') {
     try {
@@ -211,24 +196,32 @@ export function retrieveTools(registry, query, domains = [], options = {}) {
       if (domSet.has(md.toLowerCase())) domainScore += 1.5;
     }
 
-    // Optional NLC semantic similarity if model available
     let semScore = 0;
-    if (qVec && options.nlcModel) {
+    if (qVec) {
       try {
-        const desc = `${d.manifest.id} ${d.manifest.description}`;
-        const mVec =
-          typeof options.nlcModel.embed === 'function'
-            ? options.nlcModel.embed(desc)
-            : typeof options.nlcModel.infer === 'function'
-              ? options.nlcModel.infer(desc, false, { generate: false })?.vector
-              : null;
-        if (mVec) semScore = Math.max(0, cosineSim(qVec, mVec)) * 1.2;
+        let mVec = null;
+        if (ec) {
+          mVec = ec.embed(`${d.manifest.id} ${d.manifest.description} ${(d.manifest.capabilities || []).join(' ')}`).vec;
+        } else if (options.nlcModel) {
+          const desc = `${d.manifest.id} ${d.manifest.description}`;
+          mVec =
+            typeof options.nlcModel.embed === 'function'
+              ? options.nlcModel.embed(desc)
+              : typeof options.nlcModel.infer === 'function'
+                ? options.nlcModel.infer(desc, false, { generate: false })?.vector
+                : null;
+        }
+        if (mVec) {
+          const rawC = cosine(qVec, mVec);
+          if (rawC >= 0.28 || bm25 > 0 || domainScore > 0) {
+            semScore = Math.max(0, rawC) * 1.25;
+          }
+        }
       } catch {
         semScore = 0;
       }
     }
 
-    // Stage 16 fix: apply prior & determinism bonus ONLY when base lexical/domain/semantic signal > 0
     const baseRelevance = bm25 + domainScore + semScore;
     const st = stats[d.manifest.id];
     const prior = baseRelevance > 0 && st && st.calls > 0 ? (st.successes / st.calls) * 0.4 : 0;
@@ -250,7 +243,36 @@ export function retrieveTools(registry, query, domains = [], options = {}) {
 }
 
 /**
- * Compute the canonical 16 APCA features in [0, 1] matching SCHEMA.md.
+ * رتبه‌بندی تمام ۳۶ توانمندی مرکب با Embedding + شباهت واژگانی برای meta.tool_scores
+ */
+export function scoreCompositeCapabilities(registry, query, embeddingCortex = null) {
+  const caps = registry?.capabilities?.list?.() || [];
+  if (caps.length === 0) return [];
+  const qTokens = new Set(tokenize(query));
+  const qVec = embeddingCortex ? embeddingCortex.embed(query).vec : null;
+
+  return caps
+    .map((cap) => {
+      const capToks = tokenize(`${cap.id} ${cap.family} ${cap.description}`);
+      let lex = 0;
+      for (const t of capToks) if (qTokens.has(t)) lex += 1;
+      const lexScore = capToks.length ? lex / capToks.length : 0;
+      let vecScore = 0;
+      if (qVec && embeddingCortex) {
+        const cVec = embeddingCortex.embed(`${cap.id} ${cap.description} ${cap.family}`).vec;
+        vecScore = Math.max(0, cosine(qVec, cVec));
+      }
+      const score = Number((lexScore * 0.55 + vecScore * 0.45).toFixed(4));
+      return { id: cap.id, family: cap.family, score, vecScore: Number(vecScore.toFixed(4)) };
+    })
+    .filter((x) => x.score > 0.08)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10);
+}
+
+/**
+ * Compute the canonical 16 APCA features in [0, 1] matching SCHEMA.md,
+ * fused with EmbeddingCortex, Calibrator, CSLS margin, and DistributionShift signals.
  */
 export function extractApca16Features(query, context = {}) {
   const q = normalizeQuery(query);
@@ -258,31 +280,35 @@ export function extractApca16Features(query, context = {}) {
   const domains = context.domains || detectQueryDomains(query);
   const nlc = context.nlcOutput || null;
   const ragHits = context.ragHits || [];
+  const ragTrace = context.ragTrace || null;
+  const distShift = context.distributionShift || null;
   const memoryMatches = context.memoryMatches || [];
   const moduleStats = context.moduleStats || {};
 
   // 0: ambiguity
   const isVeryShort = tokens.length <= 2 && !/[0-9+\-*/=]/.test(q);
   const hasVagueRef = /^(این|آن|اون|چیز|چی|بگو|کمک|this|that|it|help|something|anything)\b/iu.test(q);
+  const lowCslsMargin = ragTrace?.marginCSLS != null && ragTrace.marginCSLS < 0.12 ? 0.12 : 0;
   const ambiguity = clamp01(
     (isVeryShort ? 0.55 : 0.1) +
       (hasVagueRef ? 0.35 : 0) +
-      (domains.length === 0 ? 0.25 : 0) -
+      (domains.length === 0 ? 0.25 : 0) +
+      lowCslsMargin -
       (domains.includes('math') && /[0-9=]/.test(q) ? 0.2 : 0)
   );
 
   // 1: evidence_strength
-  const topRag = ragHits[0]?.score ?? 0;
+  const topRagCal = ragHits[0]?.calibratedConfidence ?? ragHits[0]?.score ?? 0;
   const evidence_strength = clamp01(
     Math.max(
-      topRag,
+      topRagCal,
       domains.includes('math') || domains.includes('translation') ? 0.85 : 0,
       domains.includes('philosophy') ? 0.72 : 0
     )
   );
 
   // 2: retrieval_relevance
-  const retrieval_relevance = clamp01(topRag);
+  const retrieval_relevance = clamp01(ragHits[0]?.calibratedConfidence ?? ragHits[0]?.rawCosine ?? topRagCal);
 
   // 3: arithmetic_need
   const hasMathOp = /\d\s*[+\-*/^×÷]\s*\d/.test(q) || /\d*[a-z]\s*[+\-]\s*\d+\s*=\s*-?\d+/i.test(q);
@@ -292,13 +318,20 @@ export function extractApca16Features(query, context = {}) {
   // 4: tool_requirement
   const tool_requirement = clamp01(domains.length > 0 ? 0.85 : 0.2);
 
-  // 5: contradiction_signal
-  const contradiction_signal = clamp01(context.contradictionSignal ?? 0);
+  // 5: contradiction_signal (includes BM25F vs Dense divergence!)
+  const divSig = ragTrace?.bm25DenseDivergence ?? 0;
+  const contradiction_signal = clamp01(Math.max(context.contradictionSignal ?? 0, divSig * 0.45));
 
-  // 6: distribution_shift
+  // 6: distribution_shift (Mahalanobis + NLC epistemicScore + char unknown ratio)
   const unknownRatio = q.length > 0 ? (q.match(/[^\p{L}\p{N}\s.,!?؟+\-*/^=()]/gu) || []).length / q.length : 0;
+  const mahaShift = distShift?.shiftScore ?? 0;
   const distribution_shift = clamp01(
-    nlc?.uncertainty?.epistemicScore != null ? nlc.uncertainty.epistemicScore * 0.6 + unknownRatio * 0.4 : unknownRatio + (domains.length === 0 ? 0.35 : 0.1)
+    Math.max(
+      mahaShift,
+      nlc?.uncertainty?.epistemicScore != null
+        ? nlc.uncertainty.epistemicScore * 0.6 + unknownRatio * 0.4
+        : unknownRatio + (domains.length === 0 ? 0.35 : 0.08)
+    )
   );
 
   // 7: input_noise
@@ -308,8 +341,12 @@ export function extractApca16Features(query, context = {}) {
   // 8: task_complexity
   const task_complexity = clamp01(Math.min(1, domains.length * 0.28 + tokens.length / 25));
 
-  // 9: memory_relevance
-  const memory_relevance = clamp01(memoryMatches.length > 0 ? Math.min(1, 0.45 + memoryMatches.length * 0.15) : 0);
+  // 9: memory_relevance (from vector cosine recall)
+  const memory_relevance = clamp01(
+    memoryMatches.length > 0
+      ? Math.min(1, Math.max(memoryMatches[0].similarity ?? 0.4, 0.4 + memoryMatches.length * 0.12))
+      : 0
+  );
 
   // 10 & 11: previous_success & recent_error_rate
   const statValues = Object.values(moduleStats);
@@ -324,16 +361,28 @@ export function extractApca16Features(query, context = {}) {
   const previous_success = totalCalls > 0 ? clamp01(totalSucc / totalCalls) : 0.8;
   const recent_error_rate = totalCalls > 0 ? clamp01(totalFail / totalCalls) : 0.05;
 
-  // 12: confidence_margin
+  // 12: confidence_margin (CSLS margin + NLC margin)
+  const cslsMargin = ragTrace?.marginCSLS;
+  const nlcMargin = nlc?.uncertainty?.confidence != null ? Math.abs(nlc.uncertainty.confidence - 0.5) * 2 : null;
   const confidence_margin = clamp01(
-    nlc?.uncertainty?.confidence != null ? Math.abs(nlc.uncertainty.confidence - 0.5) * 2 : 1 - ambiguity
+    cslsMargin != null && cslsMargin > 0
+      ? Math.min(1, cslsMargin * 2.5)
+      : nlcMargin != null
+        ? nlcMargin
+        : 1 - ambiguity
   );
 
-  // 13: verification_availability
-  const verification_availability = clamp01(domains.length >= 2 || hasMathOp || hasLogicForm ? 0.9 : 0.5);
+  // 13: verification_availability (NLC checkpoint + Graph PPR + Deterministic solvers)
+  const hasSolver = domains.length >= 2 || hasMathOp || hasLogicForm || domains.includes('physics') || domains.includes('astronomy') || domains.includes('coding') || domains.includes('translation');
+  const hasNlc = Boolean(nlc);
+  const hasGraph = Boolean(context.hasGraph);
+  const verification_availability = clamp01(
+    hasSolver ? 0.9 : domains.length > 0 && (hasNlc || hasGraph) ? 0.65 : domains.length > 0 ? 0.45 : hasNlc ? 0.3 : 0
+  );
 
-  // 14: remaining_budget
-  const remaining_budget = clamp01(context.remainingBudget ?? 1.0);
+  // 14: remaining_budget (drops automatically on OOD distribution shift)
+  const baseBudget = context.remainingBudget ?? 1.0;
+  const remaining_budget = clamp01(distShift?.isOOD ? baseBudget * 0.55 : baseBudget);
 
   // 15: risk_level
   const highRiskWords = /(پزشکی|تشخیص بیماری|دارو|دوز|جراحی|قانونی|حکم|سرمایه‌گذاری قطعی|medical|dosage|diagnosis|legal advice)/iu.test(q);
@@ -360,15 +409,17 @@ export function extractApca16Features(query, context = {}) {
 }
 
 /**
- * Hybrid APCA Router:
- * Stage A: Deterministic rules + low-cost Tool RAG shortlist.
- * Stage B: Optional NLC cortex consultation (window.YCCA_NLC or NLCHybridModel) when available.
- * Output: { strategy, features16, domains, shortlist, plan }
+ * Hybrid APCA Router backed by EmbeddingCortex + Tool RAG + 16 Features.
  */
 export class APCARouter {
-  constructor(registry, { nlcProvider = null } = {}) {
+  constructor(registry, { nlcProvider = null, embeddingCortex = null } = {}) {
     this.registry = registry;
     this.nlcProvider = nlcProvider;
+    this.embeddingCortex = embeddingCortex;
+  }
+
+  setEmbeddingCortex(cortex) {
+    this.embeddingCortex = cortex || null;
   }
 
   _resolveNlc(query) {
@@ -377,6 +428,9 @@ export class APCARouter {
       (typeof globalThis !== 'undefined' && globalThis.YCCA_NLC ? globalThis.YCCA_NLC : null);
     if (!provider) return { model: null, output: null };
     try {
+      if (typeof provider.getStatus === 'function' && !provider.getStatus().loaded) {
+        return { model: null, output: null };
+      }
       if (typeof provider.analyze === 'function') {
         return { model: provider, output: provider.analyze(query, { generate: false }) };
       }
@@ -394,18 +448,37 @@ export class APCARouter {
 
   route(query, context = {}) {
     const q = String(query || '').trim();
+    const ec = context.embeddingCortex || this.embeddingCortex || null;
     const domains = detectQueryDomains(q);
     const { model: nlcModel, output: nlcOutput } = this._resolveNlc(q);
+
     const shortlist = retrieveTools(this.registry, q, domains, {
       topK: context.topK ?? 10,
       nlcModel,
       nlcOutput,
+      embeddingCortex: ec,
     });
+    const toolScores = scoreCompositeCapabilities(this.registry, q, ec);
+
+    // Lightweight RAG/Shift preview from EmbeddingCortex when available
+    const distShift = ec ? ec.measureShift(q) : { mahalanobis: 0, zScore: 0, shiftScore: 0.1, isOOD: false };
+    let ragPreview = context.ragPreview || null;
+    if (!ragPreview && ec && ec.chunks.length > 0 && q.length >= 2) {
+      try {
+        ragPreview = ec.search(q, { topK: 3, mode: 'cascade_ppr' });
+      } catch {
+        ragPreview = null;
+      }
+    }
 
     const features16 = extractApca16Features(q, {
       ...context,
       domains,
       nlcOutput,
+      ragHits: context.ragHits || ragPreview?.hits || [],
+      ragTrace: context.ragTrace || ragPreview?.trace || null,
+      distributionShift: distShift,
+      hasGraph: Boolean(ec?.graph?.size > 0),
       moduleStats: this.registry.getStats(),
     });
 
@@ -416,19 +489,18 @@ export class APCARouter {
       arithmetic_need,
       _toolReq,
       contradiction_signal,
-      _distShift,
+      _distShiftFeat,
       input_noise,
       task_complexity,
       _memRel,
       _prevSucc,
       _errRate,
-      _confMargin,
-      _verifAvail,
+      confidence_margin,
+      verification_availability,
       remaining_budget,
       risk_level,
     ] = features16;
 
-    // Hybrid Strategy Selection (deterministic first, NLC uncertainty/reasoning modulation)
     let strategy = 'knowledge_retrieval';
     const reasons = [];
 
@@ -438,12 +510,15 @@ export class APCARouter {
     } else if (risk_level >= 0.85 && evidence_strength < 0.7) {
       strategy = 'abstention';
       reasons.push('High-stakes domain without verified grounding.');
-    } else if (ambiguity >= 0.65 && domains.length === 0) {
+    } else if (
+      (ambiguity >= 0.65 && domains.length === 0) ||
+      (confidence_margin < 0.15 && verification_availability < 0.25 && domains.length === 0)
+    ) {
       strategy = 'clarification';
-      reasons.push('Underspecified or ambiguous prompt without clear domain.');
+      reasons.push('Underspecified prompt with low confidence margin and no verification source.');
     } else if (contradiction_signal >= 0.5) {
       strategy = 'independent_verification';
-      reasons.push('Contradiction signal requires cross-verification.');
+      reasons.push('Contradiction or BM25/Dense divergence requires cross-verification.');
     } else if (arithmetic_need >= 0.65) {
       strategy = 'tool_calculation';
       reasons.push('Deterministic math/logic solver required.');
@@ -461,7 +536,6 @@ export class APCARouter {
       reasons.push('Local grounded retrieval + conceptual synthesis.');
     }
 
-    // Build deterministic Plan DSL from shortlist + strategy
     const steps = [];
     const shortlistIds = new Set(shortlist.map((s) => s.moduleId));
     const maxSteps = Number(context.maxSteps ?? 6);
@@ -500,7 +574,7 @@ export class APCARouter {
         pushIfRegistered('engineering.coding', 'logic.check_consistency', 'g1');
       }
       if (domains.includes('translation') || domains.includes('language')) {
-        pushIfRegistered('language.translation', 'lang.nader_translate_local', 'g1');
+        pushIfRegistered('language.translation', 'local_dict_translate', 'g1');
       }
       if (domains.includes('philosophy') || domains.includes('epistemology')) {
         pushIfRegistered('philosophy.analysis', 'phil.traverse_concept_graph', 'g1');
@@ -529,7 +603,7 @@ export class APCARouter {
       reasons,
       domains,
       features16,
-      nlcCalibration: nlcOutput
+      nlcCalibration: nlcOutput?.vector
         ? {
             category: nlcOutput.category,
             reasoning: nlcOutput.reasoning,
@@ -539,9 +613,17 @@ export class APCARouter {
       shortlist: shortlist.map((s) => ({
         id: s.moduleId,
         score: s.score,
+        semScore: s.semScore,
         domain: s.manifest.domain,
       })),
       steps,
+      meta: {
+        ood: Boolean(distShift?.isOOD),
+        shiftScore: distShift?.shiftScore ?? 0,
+        mahalanobis: distShift?.mahalanobis ?? 0,
+        tool_scores: toolScores,
+        marginCSLS: ragPreview?.trace?.marginCSLS ?? null,
+      },
     };
   }
 }

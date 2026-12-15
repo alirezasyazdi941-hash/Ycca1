@@ -1,11 +1,13 @@
 /**
- * Stage 5: Shared Cognitive Workspace (Blackboard)
+ * Stage 5+: Shared Cognitive Workspace (Blackboard)
  *
  * Holds structured taskId, goal, intent, claims[], evidence[], conflicts[],
- * toolTraces[], budget, status, and deterministic contradiction detection + synthesis.
+ * toolTraces[], budget, status, and rule + embedding-powered contradiction detection
+ * & semantic claim deduplication (cos > 0.9 dedup, cos > 0.7 opposing polarity -> conflicts[]).
  * @module ycca-workspace
  */
 
+import { cosine } from './ycca-embed-meta.js';
 import { clamp01 } from './ycca-registry.js';
 
 export class CognitiveWorkspace {
@@ -16,6 +18,7 @@ export class CognitiveWorkspace {
     this.claims = [];
     this.evidence = [];
     this.conflicts = [];
+    this.dedupedClaims = [];
     this.toolTraces = [];
     this.budget = {
       maxSteps,
@@ -77,13 +80,9 @@ export class CognitiveWorkspace {
   }
 
   /**
-   * Rule-based + calibrated contradiction detection across claims from all modules.
-   * Detects:
-   * - Explicit opposing boolean/polarity answers (yes vs no, بله vs خیر)
-   * - Conflicting scalar values for the same subject/equation/expression
-   * - Negation polarity opposition on overlapping concepts ("است" vs "نیست", "is" vs "is not")
+   * تشخیص تعارض و هم‌پوشانی معنایی بین ادعاهای ماژول‌ها با کمک EmbeddingCortex + قوانین نمادین
    */
-  detectConflicts(nlcCalibration = null) {
+  detectConflicts(nlcCalibration = null, { embeddingCortex = null } = {}) {
     const found = [];
     const seenPairs = new Set();
 
@@ -94,8 +93,8 @@ export class CognitiveWorkspace {
 
     const extractPolarity = (txt) => {
       const t = String(txt || '').toLowerCase();
-      if (/\b(yes|true)\b|پاسخ:\s*بله|درست است/u.test(t)) return 'pos';
-      if (/\b(no|false)\b|پاسخ:\s*خیر|نادرست است|نیست/u.test(t)) return 'neg';
+      if (/\b(yes|true|valid|possible)\b|پاسخ:\s*بله|درست است|ممکن است|صادق است/u.test(t)) return 'pos';
+      if (/\b(no|false|invalid|impossible)\b|پاسخ:\s*خیر|نادرست است|ناممکن است|نیست|کاذب است/u.test(t)) return 'neg';
       return null;
     };
 
@@ -106,6 +105,17 @@ export class CognitiveWorkspace {
         .split(/\s+/)
         .filter((w) => w.length > 2 && !['است', 'نیست', 'بله', 'خیر', 'yes', 'no', 'the', 'and', 'پاسخ'].includes(w));
 
+    const claimVecs =
+      embeddingCortex && this.claims.length > 1
+        ? this.claims.map((c) => {
+            try {
+              return embeddingCortex.embed(c.text || '').vec;
+            } catch {
+              return null;
+            }
+          })
+        : [];
+
     for (let i = 0; i < this.claims.length; i++) {
       for (let j = i + 1; j < this.claims.length; j++) {
         const a = this.claims[i];
@@ -113,19 +123,33 @@ export class CognitiveWorkspace {
         const pairKey = `${a.id}|${b.id}`;
         if (seenPairs.has(pairKey)) continue;
 
-        // 1. Numeric value contradiction on overlapping topic
+        const semCos = claimVecs[i] && claimVecs[j] ? cosine(claimVecs[i], claimVecs[j]) : 0;
+
+        // Deduplicate near-identical claims (cos > 0.9) without polarity conflict
+        const polA = extractPolarity(a.text);
+        const polB = extractPolarity(b.text);
         const numA = extractNumber(a.text);
         const numB = extractNumber(b.text);
+
+        if (semCos > 0.9 && !(polA && polB && polA !== polB) && !(numA !== null && numB !== null && Math.abs(numA - numB) > 1e-6)) {
+          if (!this.dedupedClaims.some((d) => d.claimB === b.id)) {
+            this.dedupedClaims.push({ claimA: a.id, claimB: b.id, cosine: Number(semCos.toFixed(3)) });
+          }
+          continue;
+        }
+
+        // 1. Numeric value contradiction on overlapping topic or embedding cos > 0.7
         if (numA !== null && numB !== null && Math.abs(numA - numB) > 1e-6) {
           const tokA = new Set(topicTokens(a.text));
           const overlap = topicTokens(b.text).filter((t) => tokA.has(t));
-          if (overlap.length > 0 || (a.module === b.module && a.module === 'math.logic')) {
+          if (overlap.length > 0 || semCos > 0.7 || (a.module === b.module && a.module === 'math.logic')) {
             seenPairs.add(pairKey);
             found.push({
               id: `conflict_${found.length + 1}`,
               type: 'numeric_contradiction',
               claimA: a.id,
               claimB: b.id,
+              cosine: Number(semCos.toFixed(3)),
               detail: `Conflicting numeric claims: ${numA} vs ${numB}`,
               severity: 'high',
             });
@@ -133,22 +157,21 @@ export class CognitiveWorkspace {
           }
         }
 
-        // 2. Polarity contradiction on shared topic tokens (or explicit yes/no polarity)
-        const polA = extractPolarity(a.text);
-        const polB = extractPolarity(b.text);
+        // 2. Polarity contradiction on shared tokens OR embedding cosine > 0.7
         if (polA && polB && polA !== polB) {
           const tokA = new Set(topicTokens(a.text));
           const tokB = topicTokens(b.text);
           const overlap = tokB.filter((t) => tokA.has(t));
           const minOverlap = tokA.size > 0 && tokB.length > 0 ? 1 : 0;
-          if (overlap.length >= minOverlap || (tokA.size === 0 && tokB.length === 0)) {
+          if (semCos > 0.7 || overlap.length >= minOverlap || (tokA.size === 0 && tokB.length === 0)) {
             seenPairs.add(pairKey);
             found.push({
               id: `conflict_${found.length + 1}`,
-              type: 'polarity_contradiction',
+              type: semCos > 0.7 ? 'semantic_contradiction' : 'polarity_contradiction',
               claimA: a.id,
               claimB: b.id,
-              detail: `Opposing polarity (${polA} vs ${polB}) across "${a.module}" and "${b.module}"`,
+              cosine: Number(semCos.toFixed(3)),
+              detail: `Opposing polarity (${polA} vs ${polB}) across "${a.module}" and "${b.module}"${semCos > 0.7 ? ` [cos=${semCos.toFixed(2)}]` : ''}`,
               severity: 'high',
             });
           }
@@ -156,14 +179,12 @@ export class CognitiveWorkspace {
       }
     }
 
-    // Attach NLC uncertainty note if epistemic score is elevated alongside conflicts
     if (nlcCalibration?.uncertainty?.isUncertain && found.length > 0) {
       for (const c of found) {
         c.epistemicScore = nlcCalibration.uncertainty.epistemicScore;
       }
     }
 
-    // Merge uniquely
     const existingIds = new Set(this.conflicts.map((c) => `${c.claimA}|${c.claimB}`));
     for (const f of found) {
       if (!existingIds.has(`${f.claimA}|${f.claimB}`)) {
@@ -173,11 +194,6 @@ export class CognitiveWorkspace {
     return this.conflicts;
   }
 
-  /**
-   * Build structured grounded bilingual synthesis separating deterministic/measured findings
-   * from framework analysis ([تحلیل چارچوبی]), referencing claims & evidence, with optional
-   * faithful NLC rewrite when trained.
-   */
   synthesize(verdictResult, { lang = 'fa', nlcAdapter = null } = {}) {
     const verdict = verdictResult?.verdict || 'abstain';
 
@@ -202,7 +218,10 @@ export class CognitiveWorkspace {
       );
     }
 
-    const sortedClaims = [...this.claims].sort((a, b) => b.confidence - a.confidence);
+    const dedupedIds = new Set(this.dedupedClaims.map((d) => d.claimB));
+    const sortedClaims = [...this.claims]
+      .filter((c) => !dedupedIds.has(c.id))
+      .sort((a, b) => b.confidence - a.confidence);
     const deterministicClaims = sortedClaims.filter(
       (c) => !c.text.includes('تحلیل چارچوبی') && !(c.textEn || '').includes('Framework Analysis')
     );
@@ -252,6 +271,7 @@ export class CognitiveWorkspace {
       claims: this.claims,
       evidence: this.evidence,
       conflicts: this.conflicts,
+      dedupedClaims: this.dedupedClaims,
       toolTraces: this.toolTraces,
       budget: { ...this.budget },
       status: this.status,

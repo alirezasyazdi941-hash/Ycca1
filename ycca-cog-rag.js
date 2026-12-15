@@ -1,26 +1,33 @@
 /**
- * Stage 12: Local Multi-Format RAG Indexer & Knowledge Store (OPFS + IndexedDB)
+ * Stage 12+: Local Multi-Format RAG Indexer & Embedding-Powered Knowledge Store
  *
  * Features:
- * - Parses local JSON, JSONL, CSV, Markdown, and TXT corpora (zero external fetch)
- * - Semantic/paragraph chunking with provenance metadata
- * - Anti-leakage split guard (excludes validation / val / test / ood splits)
- * - Hybrid BM25 + optional NLC embedding cosine similarity
- * - Persistence in IndexedDB ("ycca-cog-rag-db") + OPFS mirror when available
+ * - Parses local JSON, JSONL, CSV, Markdown, TXT corpora (zero external fetch)
+ * - Semantic chunking with sentence change-point detection (cos(s_i, s_{i+1}) < μ - α·σ)
+ * - Multi-vector K=8 token-centroid late interaction (MaxSim)
+ * - Hierarchical RAPTOR-lite summaries (chunk -> document cluster summary -> coarse-to-fine routing)
+ * - Powered by EmbeddingCortex + HybridRetriever (BM25F + char n-gram + Dense + RRF + MMR + CSLS + Graph PPR + Calibrator)
+ * - Strict anti-leakage split guard (excludes validation / val / test / ood at ingest AND search)
+ * - Persistence in IndexedDB ("ycca-cog-rag-db") + OPFS mirror ("ycca-rag-chunks.json")
  * @module ycca-cog-rag
  */
 
+import { EmbeddingCortex } from './ycca-embed-core.js';
+import { randomProjectionTFIDF, tokenizeEmbedText } from './ycca-embed-fallback.js';
+import { cosine } from './ycca-embed-meta.js';
+
 const RAG_DB_NAME = 'ycca-cog-rag-db';
-const RAG_DB_VERSION = 1;
+const RAG_DB_VERSION = 2;
 const FORBIDDEN_EVAL_SPLITS = new Set(['validation', 'val', 'test', 'ood']);
 
 const memoryRagChunks = [];
 
 function normalizeText(s) {
   return String(s || '')
-    .replace(/ي/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .replace(/ة/g, 'ه')
+    .replace(/\u064a/g, '\u06cc')
+    .replace(/\u0649/g, '\u06cc')
+    .replace(/\u0643/g, '\u06a9')
+    .replace(/\u0629/g, '\u0647')
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/\u200c/g, ' ')
@@ -28,29 +35,8 @@ function normalizeText(s) {
     .trim();
 }
 
-const STOP_WORDS = new Set([
-  'چیست', 'است', 'هست', 'هستند', 'را', 'در', 'به', 'از', 'با', 'که', 'یک', 'این', 'آن', 'و', 'یا', 'برای', 'می', 'شد', 'شود',
-  'what', 'is', 'are', 'the', 'and', 'or', 'of', 'to', 'in', 'a', 'an', 'for', 'how', 'why', 'between',
-]);
-
 export function tokenizeRagText(s) {
-  return normalizeText(s)
-    .split(/[\s،,.;:!?؟()«»"'/\\|\-_]+/u)
-    .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
-}
-
-function cosineSim(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) return 0;
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  const d = Math.sqrt(na) * Math.sqrt(nb);
-  return d > 0 ? dot / d : 0;
+  return tokenizeEmbedText(normalizeText(s), { removeStopWords: true });
 }
 
 function openRagDB() {
@@ -62,9 +48,10 @@ function openRagDB() {
     const req = indexedDB.open(RAG_DB_NAME, RAG_DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains('chunks')) {
-        db.createObjectStore('chunks', { keyPath: 'id' });
-      }
+      if (!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('whitening_state')) db.createObjectStore('whitening_state', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('calibration_state')) db.createObjectStore('calibration_state', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('raptor_summaries')) db.createObjectStore('raptor_summaries', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -87,9 +74,10 @@ async function mirrorChunksToOPFS(chunks) {
 }
 
 /**
- * Paragraph / semantic chunker for Markdown, TXT, or long JSON strings.
+ * تقطیع معنایی (Semantic Chunking) با تشخیص نقطهٔ تغییر موضوع بین جملات:
+ * cos(s_i, s_{i+1}) < μ - α·σ (α = 0.85) و سقف طول تکه
  */
-export function chunkDocument(doc, { maxChunkChars = 420 } = {}) {
+export function chunkDocument(doc, { maxChunkChars = 420, alpha = 0.85, sentenceEmbedFn = null } = {}) {
   const raw = String(doc?.text || '').trim();
   if (!raw) return [];
   const split = String(doc.split || 'train').toLowerCase();
@@ -97,49 +85,72 @@ export function chunkDocument(doc, { maxChunkChars = 420 } = {}) {
   const out = [];
   let seq = 0;
 
+  const embedSentence =
+    typeof sentenceEmbedFn === 'function'
+      ? sentenceEmbedFn
+      : (s) => randomProjectionTFIDF(s, { dim: 96 });
+
+  const makeChunkObj = (textVal) => {
+    seq += 1;
+    return {
+      id: `${doc.id || 'doc'}:ch${seq}`,
+      source: doc.source || doc.id || 'local-corpus',
+      title: doc.title || 'Local Document',
+      text: textVal.trim(),
+      tags: Array.isArray(doc.tags) ? doc.tags : [],
+      split,
+      docId: doc.id || 'doc',
+    };
+  };
+
   for (const para of paragraphs) {
-    if (para.length <= maxChunkChars) {
-      seq += 1;
-      out.push({
-        id: `${doc.id || 'doc'}:ch${seq}`,
-        source: doc.source || doc.id || 'local-corpus',
-        title: doc.title || 'Local Document',
-        text: para,
-        tags: Array.isArray(doc.tags) ? doc.tags : [],
-        split,
-      });
-    } else {
-      const sentences = para.split(/(?<=[.!؟?])\s+/u);
+    const sentences = para.split(/(?<=[.!؟?\n])\s+/u).map((s) => s.trim()).filter(Boolean);
+    if (para.length <= maxChunkChars && sentences.length <= 2) {
+      out.push(makeChunkObj(para));
+      continue;
+    }
+
+    if (sentences.length <= 1) {
+      // Single long string split cleanly by characters/words
       let buf = '';
-      for (const s of sentences) {
-        if ((buf + ' ' + s).trim().length > maxChunkChars && buf) {
-          seq += 1;
-          out.push({
-            id: `${doc.id || 'doc'}:ch${seq}`,
-            source: doc.source || doc.id || 'local-corpus',
-            title: doc.title || 'Local Document',
-            text: buf.trim(),
-            tags: Array.isArray(doc.tags) ? doc.tags : [],
-            split,
-          });
-          buf = s;
+      for (const word of para.split(/\s+/)) {
+        if ((buf + ' ' + word).trim().length > maxChunkChars && buf) {
+          out.push(makeChunkObj(buf));
+          buf = word;
         } else {
-          buf = (buf + ' ' + s).trim();
+          buf = (buf + ' ' + word).trim();
         }
       }
-      if (buf.trim()) {
-        seq += 1;
-        out.push({
-          id: `${doc.id || 'doc'}:ch${seq}`,
-          source: doc.source || doc.id || 'local-corpus',
-          title: doc.title || 'Local Document',
-          text: buf.trim(),
-          tags: Array.isArray(doc.tags) ? doc.tags : [],
-          split,
-        });
+      if (buf) out.push(makeChunkObj(buf));
+      continue;
+    }
+
+    // Compute adjacent sentence cosine similarity to detect topic change points
+    const sVecs = sentences.map((s) => embedSentence(s));
+    const adjSims = [];
+    for (let i = 0; i < sentences.length - 1; i++) {
+      adjSims.push(cosine(sVecs[i], sVecs[i + 1]));
+    }
+    const mu = adjSims.reduce((a, b) => a + b, 0) / Math.max(1, adjSims.length);
+    const variance = adjSims.reduce((a, b) => a + (b - mu) * (b - mu), 0) / Math.max(1, adjSims.length);
+    const sigma = Math.sqrt(variance);
+    const threshold = mu - alpha * sigma;
+
+    let buf = sentences[0];
+    for (let i = 1; i < sentences.length; i++) {
+      const sim = adjSims[i - 1];
+      const nextLen = (buf + ' ' + sentences[i]).length;
+      const isChangePoint = sim < threshold && buf.length >= Math.min(110, maxChunkChars * 0.35);
+      if ((nextLen > maxChunkChars || isChangePoint) && buf) {
+        out.push(makeChunkObj(buf));
+        buf = sentences[i];
+      } else {
+        buf = `${buf} ${sentences[i]}`.trim();
       }
     }
+    if (buf) out.push(makeChunkObj(buf));
   }
+
   return out;
 }
 
@@ -227,7 +238,6 @@ export function parseLocalCorpusText(rawText, filename = 'corpus.txt', { antiLea
       }
     });
   } else {
-    // MD / TXT
     pushIfAllowed({ id: filename, source: filename, title: filename, text, split: 'corpus' });
   }
 
@@ -235,26 +245,96 @@ export function parseLocalCorpusText(rawText, filename = 'corpus.txt', { antiLea
   return { chunks, skippedEvalLeakage };
 }
 
+/**
+ * استخراج تا K=8 مرکزبردار توکن/جمله برای تعامل دیرهنگام چندبرداری (Multi-Vector MaxSim)
+ */
+function buildChunkMultiVectors(ch, cortex, maxK = 8) {
+  const nlc = cortex.nlcAdapter;
+  let tokenVecs = null;
+  if (nlc?.getStatus?.().loaded && typeof nlc.encodeTokens === 'function') {
+    const res = nlc.encodeTokens(`${ch.title || ''} ${ch.text || ''}`);
+    if (res?.vectors?.length) tokenVecs = res.vectors;
+  }
+  if (!tokenVecs || tokenVecs.length === 0) {
+    const segs = String(ch.text || '')
+      .split(/[.!؟?،؛\n]+/u)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 3);
+    const words = tokenizeEmbedText(ch.text || '', { removeStopWords: true });
+    const units = segs.length >= 2 ? segs : words.slice(0, maxK);
+    if (units.length === 0) return [cortex.embed(ch.text || '').vec];
+    return units.slice(0, maxK).map((u) => cortex.embed(u).vec);
+  }
+  if (tokenVecs.length <= maxK) return tokenVecs;
+  // Uniform segment centroid pooling down to K=8
+  const centroids = [];
+  const step = tokenVecs.length / maxK;
+  const d = tokenVecs[0].length;
+  for (let k = 0; k < maxK; k++) {
+    const start = Math.floor(k * step);
+    const end = Math.max(start + 1, Math.floor((k + 1) * step));
+    const acc = new Float32Array(d);
+    for (let i = start; i < end; i++) {
+      for (let j = 0; j < d; j++) acc[j] += tokenVecs[i][j];
+    }
+    let norm = 0;
+    for (let j = 0; j < d; j++) norm += acc[j] * acc[j];
+    norm = Math.sqrt(norm) || 1;
+    for (let j = 0; j < d; j++) acc[j] /= norm;
+    centroids.push(acc);
+  }
+  return centroids;
+}
+
+function lateInteractionMaxSim(queryUnitVecs, docUnitVecs) {
+  if (!queryUnitVecs?.length || !docUnitVecs?.length) return 0;
+  let total = 0;
+  for (const qv of queryUnitVecs) {
+    let best = -1;
+    for (const dv of docUnitVecs) {
+      if (qv.length !== dv.length) continue;
+      const c = cosine(qv, dv);
+      if (c > best) best = c;
+    }
+    if (best > -1) total += best;
+  }
+  return Number((total / queryUnitVecs.length).toFixed(4));
+}
+
 export class LocalKnowledgeIndex {
-  constructor(initialDocs = []) {
-    this.chunks = [];
+  constructor(initialDocs = [], options = {}) {
+    this.cortex = options.embeddingCortex || new EmbeddingCortex({ nlcAdapter: options.nlcAdapter || null });
     this.skippedEvalLeakage = 0;
-    this.df = new Map();
-    this.avgLen = 1;
-    this.nlcAdapter = null;
-    this._chunkVectors = new Map();
+    this.nlcAdapter = options.nlcAdapter || null;
+    this.raptorClusters = new Map(); // docId/domain -> { summary, chunkIds, vec }
+    this._multiVecCache = new Map();
+
     if (initialDocs.length) {
       this.addDocuments(initialDocs, { antiLeakage: true });
     }
   }
 
+  get chunks() {
+    return this.cortex.chunks;
+  }
+
+  get df() {
+    return this.cortex.df;
+  }
+
+  get avgLen() {
+    return this.cortex.avgLen;
+  }
+
   setNlcAdapter(adapter) {
     this.nlcAdapter = adapter || null;
+    this.cortex.setNlcAdapter(this.nlcAdapter);
+    this._multiVecCache.clear();
+    this._rebuildRaptorSummaries();
   }
 
   addDocuments(docs, { antiLeakage = true } = {}) {
-    const existingIds = new Set(this.chunks.map((c) => c.id));
-    let added = 0;
+    const allowedChunks = [];
     for (const d of docs) {
       const sp = String(d.split || 'corpus').toLowerCase();
       if (antiLeakage && FORBIDDEN_EVAL_SPLITS.has(sp)) {
@@ -262,50 +342,45 @@ export class LocalKnowledgeIndex {
         continue;
       }
       const chunks = chunkDocument(d);
-      for (const ch of chunks) {
-        if (!existingIds.has(ch.id)) {
-          existingIds.add(ch.id);
-          const hayTokens = tokenizeRagText(`${ch.title || ''} ${ch.text} ${(ch.tags || []).join(' ')}`);
-          const tf = new Map();
-          for (const t of hayTokens) tf.set(t, (tf.get(t) || 0) + 1);
-          this.chunks.push({ ...ch, _tokens: hayTokens, _tf: tf, _len: hayTokens.length || 1 });
-          added += 1;
-        }
-      }
+      for (const ch of chunks) allowedChunks.push(ch);
     }
-    this._rebuildStats();
+    const added = this.cortex.registerChunks(allowedChunks, { antiLeakage });
+    if (added > 0) this._rebuildRaptorSummaries();
     return added;
   }
 
   ingestRawText(rawText, filename, { antiLeakage = true } = {}) {
     const { chunks, skippedEvalLeakage } = parseLocalCorpusText(rawText, filename, { antiLeakage });
     this.skippedEvalLeakage += skippedEvalLeakage;
-    const existingIds = new Set(this.chunks.map((c) => c.id));
-    let added = 0;
-    for (const ch of chunks) {
-      if (!existingIds.has(ch.id)) {
-        existingIds.add(ch.id);
-        const hayTokens = tokenizeRagText(`${ch.title || ''} ${ch.text} ${(ch.tags || []).join(' ')}`);
-        const tf = new Map();
-        for (const t of hayTokens) tf.set(t, (tf.get(t) || 0) + 1);
-        this.chunks.push({ ...ch, _tokens: hayTokens, _tf: tf, _len: hayTokens.length || 1 });
-        added += 1;
-      }
-    }
-    this._rebuildStats();
+    const added = this.cortex.registerChunks(chunks, { antiLeakage });
+    if (added > 0) this._rebuildRaptorSummaries();
     return { added, skippedEvalLeakage, totalChunks: this.chunks.length };
   }
 
-  _rebuildStats() {
-    this.df = new Map();
-    let totalLen = 0;
+  /**
+   * سلسله‌مراتب RAPTOR-lite: ساخت خلاصه‌های خوشه‌ای سند و نمایه‌سازی سطح میانی
+   */
+  _rebuildRaptorSummaries() {
+    this.raptorClusters.clear();
+    const byDoc = new Map();
     for (const ch of this.chunks) {
-      totalLen += ch._len;
-      for (const t of new Set(ch._tokens)) {
-        this.df.set(t, (this.df.get(t) || 0) + 1);
-      }
+      const key = ch.docId || String(ch.source || ch.id).split('#')[0];
+      if (!byDoc.has(key)) byDoc.set(key, []);
+      byDoc.get(key).push(ch);
     }
-    this.avgLen = this.chunks.length ? totalLen / this.chunks.length : 1;
+    for (const [docKey, group] of byDoc.entries()) {
+      const summaryText = group
+        .slice(0, 3)
+        .map((c) => `${c.title || ''}: ${c.text.slice(0, 140)}`)
+        .join(' | ');
+      const emb = this.cortex.embed(summaryText);
+      this.raptorClusters.set(docKey, {
+        id: docKey,
+        summary: summaryText,
+        chunkIds: group.map((c) => c.id),
+        vec: emb.vec,
+      });
+    }
   }
 
   getStats() {
@@ -313,12 +388,15 @@ export class LocalKnowledgeIndex {
       totalChunks: this.chunks.length,
       skippedEvalLeakage: this.skippedEvalLeakage,
       uniqueTerms: this.df.size,
+      raptorClusters: this.raptorClusters.size,
       hybridNlcActive: Boolean(this.nlcAdapter?.getStatus?.().loaded),
+      embeddingMethod: this.cortex._activeMethodTag(),
+      indexType: this.cortex.index.type,
     };
   }
 
   async persistToStorage() {
-    const serializable = this.chunks.map(({ _tokens, _tf, _len, ...rest }) => rest);
+    const serializable = this.chunks.map(({ _tokens, _tf, _tfTitle, _tfTags, _tfSource, _len, _charVec, _simHash, _embeddedVersion, ...rest }) => rest);
     const db = await openRagDB();
     if (!db) {
       memoryRagChunks.length = 0;
@@ -327,82 +405,119 @@ export class LocalKnowledgeIndex {
       await new Promise((resolve, reject) => {
         const tx = db.transaction('chunks', 'readwrite');
         const store = tx.objectStore('chunks');
-        for (const item of serializable.slice(0, 400)) store.put(item);
+        for (const item of serializable.slice(0, 600)) store.put(item);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
     }
-    await mirrorChunksToOPFS(serializable.slice(0, 400));
+    await mirrorChunksToOPFS(serializable.slice(0, 600));
+    await this.cortex.index.persistToOPFS();
+    await this.cortex.calibrator.persist();
     return { persisted: serializable.length };
   }
 
-  search(query, { topK = 4, minScore = 0.42 } = {}) {
+  async loadFromStorage() {
+    await this.cortex.loadIndex();
+    const db = await openRagDB();
+    if (!db) return { loadedChunks: 0 };
+    const rows = await new Promise((resolve, reject) => {
+      const tx = db.transaction('chunks', 'readonly');
+      const req = tx.objectStore('chunks').getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+    if (rows.length > 0) {
+      this.cortex.registerChunks(rows, { antiLeakage: true });
+      this._rebuildRaptorSummaries();
+    }
+    return { loadedChunks: rows.length };
+  }
+
+  /**
+   * جستجوی چندکانالهٔ کامل + RAPTOR coarse-to-fine + Multi-Vector MaxSim + محافظ ضدتخیل (Anti-Gibberish)
+   */
+  search(query, opts = {}) {
+    const topK = Number(opts.topK ?? 4);
+    const minScore = Number(opts.minScore ?? 0.2);
     const qTokens = tokenizeRagText(query);
+
     if (qTokens.length === 0 || this.chunks.length === 0) {
-      return { hits: [], queryTokens: qTokens, corpusSize: this.chunks.length, coverage: 0 };
+      return {
+        hits: [],
+        queryTokens: qTokens,
+        corpusSize: this.chunks.length,
+        coverage: 0,
+        trace: { mode: opts.mode || 'cascade_ppr', totalChunks: this.chunks.length },
+      };
     }
 
-    let qVec = null;
-    if (this.nlcAdapter?.getStatus?.().loaded) {
-      try {
-        qVec = this.nlcAdapter.embed(query);
-      } catch {
-        qVec = null;
-      }
-    }
+    const res = this.cortex.search(query, {
+      topK: Math.max(topK, 6),
+      mode: opts.mode || 'cascade_ppr',
+      useHyDE: opts.useHyDE ?? false,
+      usePRF: opts.usePRF ?? true,
+    });
 
-    const N = this.chunks.length;
-    const k1 = 1.2;
-    const b = 0.75;
+    // Multi-vector MaxSim & RAPTOR cluster boost on top candidates
+    const qUnits = qTokens.slice(0, 6).map((t) => this.cortex.embed(t).vec);
+    const qFullVec = res.qVec || this.cortex.embed(query).vec;
 
-    const scored = [];
-    for (const ch of this.chunks) {
-      let bm25 = 0;
-      let overlap = 0;
-      for (const qt of qTokens) {
-        const f = ch._tf.get(qt) || 0;
-        if (f > 0) overlap += 1;
-        const nq = this.df.get(qt) || 0;
-        const idf = Math.log(1 + (N - nq + 0.5) / (nq + 0.5));
-        bm25 += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + (b * ch._len) / this.avgLen)));
-      }
-      if (overlap === 0) continue;
-
-      const tokenCoverage = overlap / qTokens.length;
-      let semScore = 0;
-      if (qVec) {
-        let cVec = this._chunkVectors.get(ch.id);
-        if (!cVec) {
-          try {
-            cVec = this.nlcAdapter.embed(ch.text);
-            if (cVec) this._chunkVectors.set(ch.id, cVec);
-          } catch {
-            cVec = null;
-          }
-        }
-        if (cVec) semScore = Math.max(0, cosineSim(qVec, cVec)) * 0.6;
-      }
-
-      const score = Number((bm25 * 0.6 + tokenCoverage * 1.45 + semScore).toFixed(4));
-      if (score >= minScore) {
-        scored.push({
-          doc: ch,
-          score,
-          tokenCoverage: Number(tokenCoverage.toFixed(3)),
-          semScore: Number(semScore.toFixed(3)),
-        });
+    const topRaptorDocs = new Set();
+    if (this.raptorClusters.size > 0 && qFullVec) {
+      const clusterScores = Array.from(this.raptorClusters.values())
+        .map((c) => ({ id: c.id, sim: cosine(qFullVec, c.vec) }))
+        .sort((a, b) => b.sim - a.sim)
+        .slice(0, 3);
+      for (const cs of clusterScores) {
+        if (cs.sim > 0.15) topRaptorDocs.add(cs.id);
       }
     }
 
-    scored.sort((a, b) => b.score - a.score);
-    const hits = scored.slice(0, topK);
-    const maxCov = hits.length ? Math.max(...hits.map((h) => h.tokenCoverage)) : 0;
+    const enhancedHits = [];
+    for (const h of res.hits || []) {
+      const ch = h.doc;
+      if (!ch || FORBIDDEN_EVAL_SPLITS.has(String(ch.split || 'corpus').toLowerCase())) continue;
+
+      // Guard against fabricated hits on completely unrelated gibberish (no lexical overlap & low dense cosine)
+      const hasLexical = (h.tokenCoverage || 0) > 0 || h.bm25Rank !== null;
+      const strongSemantic = (h.rawCosine || 0) >= 0.36;
+      if (!hasLexical && !strongSemantic) continue;
+
+      let mv = this._multiVecCache.get(ch.id);
+      if (!mv) {
+        mv = buildChunkMultiVectors(ch, this.cortex, 8);
+        this._multiVecCache.set(ch.id, mv);
+      }
+      const maxSimScore = lateInteractionMaxSim(qUnits, mv);
+      const docKey = ch.docId || String(ch.source || ch.id).split('#')[0];
+      const raptorBoost = topRaptorDocs.has(docKey) ? 0.04 : 0;
+
+      const combinedScore = Number(
+        (h.score * 0.78 + Math.max(0, maxSimScore) * 0.22 + raptorBoost + (h.tokenCoverage || 0) * 0.35).toFixed(4)
+      );
+      if (combinedScore < minScore && !hasLexical) continue;
+
+      enhancedHits.push({
+        ...h,
+        score: combinedScore,
+        semScore: Number((Math.max(0, h.rawCosine || 0) * 0.7 + Math.max(0, maxSimScore) * 0.3).toFixed(4)),
+        maxSimScore,
+        raptorMatched: raptorBoost > 0,
+      });
+    }
+
+    enhancedHits.sort((a, b) => b.score - a.score);
+    const hits = enhancedHits.slice(0, topK);
+    const maxCov = hits.length ? Math.max(...hits.map((h) => h.tokenCoverage || 0)) : 0;
 
     return {
       hits,
       queryTokens: qTokens,
       corpusSize: this.chunks.length,
       coverage: maxCov,
+      trace: res.trace,
+      distributionShift: res.distributionShift,
+      selfFilter: res.selfFilter,
     };
   }
 }

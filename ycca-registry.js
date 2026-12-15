@@ -6,6 +6,16 @@
  * @module ycca-registry
  */
 
+import {
+  fuzzyLookup as naderFuzzyLookup,
+  levenshtein as naderLevenshtein,
+  localTranslateText as naderLocalTranslate,
+  lookupExact as naderLookupExact,
+  normalize as naderNormalize,
+  styleText as naderStyleText,
+  tokenize as naderTokenize,
+} from './ycca-mod-nader-lexicon.js';
+
 export const MODULE_OUTPUT_DEFAULTS = Object.freeze({
   claims: [],
   evidence: [],
@@ -56,8 +66,8 @@ export function validateManifest(manifest) {
   if (typeof manifest.deterministic !== 'boolean') {
     throw new Error(`Manifest "${manifest.id}" field "deterministic" must be boolean.`);
   }
-  if (typeof manifest.sideEffects !== 'boolean') {
-    throw new Error(`Manifest "${manifest.id}" field "sideEffects" must be boolean.`);
+  if (typeof manifest.sideEffects !== 'boolean' && !Array.isArray(manifest.sideEffects)) {
+    throw new Error(`Manifest "${manifest.id}" field "sideEffects" must be boolean or array.`);
   }
   if (typeof manifest.enabled !== 'boolean') {
     throw new Error(`Manifest "${manifest.id}" field "enabled" must be boolean.`);
@@ -318,7 +328,10 @@ export class ModuleRegistry {
     if (!manifest.enabled) {
       throw new Error(`Module "${id}" is disabled.`);
     }
-    if (manifest.sideEffects && !context.allowSideEffects) {
+    const hasSideEffects = Array.isArray(manifest.sideEffects)
+      ? manifest.sideEffects.length > 0
+      : Boolean(manifest.sideEffects);
+    if (hasSideEffects && !context.allowSideEffects) {
       throw new Error(`Module "${id}" has sideEffects=true and requires explicit allowSideEffects approval.`);
     }
 
@@ -445,224 +458,23 @@ export class CompositeCapabilityCatalog {
   }
 
   _registerBuiltinAtomicsAndComposites() {
-    // --- Atomic primitives (hidden behind composite interfaces) ---
-    const normText = (s) =>
-      String(s ?? '')
-        .replace(/ي/g, 'ی')
-        .replace(/ك/g, 'ک')
-        .replace(/ة/g, 'ه')
-        .replace(/[\u064B-\u065F\u0670]/g, '')
-        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-        .replace(/\s+/g, ' ')
-        .trim();
+    // --- Atomic primitives (delegated cleanly to ycca-mod-nader-lexicon.js) ---
+    const normText = (s) => naderNormalize(s, { stripZwnj: true, lower: false });
 
     this.registerAtomic('normText', normText);
-    this.registerAtomic('tokenize', (s) =>
-      normText(s)
-        .toLowerCase()
-        .split(/[\s،,.;:!?؟()«»"'/\\]+/u)
-        .filter(Boolean)
-    );
-    this.registerAtomic('levenshtein', (a, b) => {
-      const s = String(a || '');
-      const t = String(b || '');
-      const dp = Array.from({ length: s.length + 1 }, (_, i) => [i]);
-      for (let j = 0; j <= t.length; j++) dp[0][j] = j;
-      for (let i = 1; i <= s.length; i++) {
-        for (let j = 1; j <= t.length; j++) {
-          dp[i][j] = Math.min(
-            dp[i - 1][j] + 1,
-            dp[i][j - 1] + 1,
-            dp[i - 1][j - 1] + (s[i - 1] === t[j - 1] ? 0 : 1)
-          );
-        }
-      }
-      return dp[s.length][t.length];
-    });
+    this.registerAtomic('tokenize', (s) => naderTokenize(s, { preserveZwnj: false }));
+    this.registerAtomic('levenshtein', (a, b) => naderLevenshtein(a, b));
 
-    // Nader Dictionary / Local Translation Adapter (supports optional window.Nader override)
-    const NADER_LEXICON = new Map([
-      ['hello', 'سلام'],
-      ['hi', 'سلام'],
-      ['friend', 'دوست'],
-      ['good', 'خوب'],
-      ['morning', 'صبح'],
-      ['night', 'شب'],
-      ['book', 'کتاب'],
-      ['water', 'آب'],
-      ['knowledge', 'دانش'],
-      ['science', 'علم'],
-      ['truth', 'حقیقت'],
-      ['proof', 'اثبات'],
-      ['math', 'ریاضی'],
-      ['mathematics', 'ریاضیات'],
-      ['logic', 'منطق'],
-      ['reason', 'استدلال'],
-      ['reasoning', 'استدلال'],
-      ['question', 'پرسش'],
-      ['answer', 'پاسخ'],
-      ['memory', 'حافظه'],
-      ['model', 'مدل'],
-      ['language', 'زبان'],
-      ['system', 'سامانه'],
-      ['world', 'جهان'],
-      ['earth', 'زمین'],
-      ['sun', 'خورشید'],
-      ['sky', 'آسمان'],
-      ['bird', 'پرنده'],
-      ['human', 'انسان'],
-      ['mortal', 'فانی'],
-      ['time', 'زمان'],
-      ['space', 'فضا'],
-      ['light', 'نور'],
-      ['peace', 'صلح'],
-      ['thank', 'سپاس'],
-      ['thanks', 'ممنون'],
-      ['yes', 'بله'],
-      ['no', 'خیر'],
-      ['unknown', 'نامشخص'],
-      ['and', 'و'],
-      ['or', 'یا'],
-      ['is', 'است'],
-      ['are', 'هستند'],
-      ['the', ''],
-      ['a', 'یک'],
-      ['what', 'چیست'],
-      ['how', 'چگونه'],
-      ['why', 'چرا'],
-      ['gravity', 'گرانش'],
-      ['energy', 'انرژی'],
-      ['force', 'نیرو'],
-      ['velocity', 'سرعت'],
-      ['planet', 'سیاره'],
-      ['star', 'ستاره'],
-      ['orbit', 'مدار'],
-      ['galaxy', 'کهکشان'],
-      ['algorithm', 'الگوریتم'],
-      ['code', 'کد'],
-      ['function', 'تابع'],
-    ]);
-    const NADER_PHRASES = new Map([
-      ['hello friend', 'سلام دوست'],
-      ['good morning', 'صبح بخیر'],
-      ['good night', 'شب بخیر'],
-      ['thank you', 'سپاسگزارم'],
-      ['mathematical proof', 'اثبات ریاضی'],
-      ['escape velocity', 'سرعت گریز'],
-    ]);
-    const REVERSE_LEXICON = new Map();
-    for (const [en, fa] of NADER_LEXICON.entries()) {
-      if (fa && !REVERSE_LEXICON.has(fa)) REVERSE_LEXICON.set(fa, en);
-    }
-
-    const levenshtein = this._atomics.get('levenshtein');
     const naderAdapter = {
       normalize: normText,
       lookupExact(word) {
-        if (typeof globalThis !== 'undefined' && typeof globalThis.lookupExact === 'function') {
-          return globalThis.lookupExact(word);
-        }
-        const w = normText(word).toLowerCase();
-        if (NADER_LEXICON.has(w)) return { word: w, translation: NADER_LEXICON.get(w), dir: 'en->fa' };
-        if (REVERSE_LEXICON.has(w)) return { word: w, translation: REVERSE_LEXICON.get(w), dir: 'fa->en' };
-        return null;
+        return naderLookupExact(word);
       },
       lookupFuzzy(word, maxDistance = 2) {
-        const w = normText(word).toLowerCase();
-        if (!w) return { match: null, distance: Infinity };
-        const exact = naderAdapter.lookupExact(w);
-        if (exact) return { match: exact, distance: 0 };
-        let best = null;
-        let bestDist = Infinity;
-        for (const [en, fa] of NADER_LEXICON.entries()) {
-          if (Math.abs(en.length - w.length) > maxDistance) continue;
-          const d = levenshtein(w, en);
-          if (d <= maxDistance && d < bestDist) {
-            bestDist = d;
-            best = { word: en, translation: fa, dir: 'en->fa', input: w };
-          }
-        }
-        for (const [fa, en] of REVERSE_LEXICON.entries()) {
-          if (Math.abs(fa.length - w.length) > maxDistance) continue;
-          const d = levenshtein(w, fa);
-          if (d <= maxDistance && d < bestDist) {
-            bestDist = d;
-            best = { word: fa, translation: en, dir: 'fa->en', input: w };
-          }
-        }
-        return { match: best, distance: bestDist };
+        return naderFuzzyLookup(word, { maxDistance });
       },
       localTranslateText(text, style = 'neutral', glossary = null) {
-        if (typeof globalThis !== 'undefined' && typeof globalThis.localTranslateText === 'function') {
-          return globalThis.localTranslateText(text, style, glossary);
-        }
-        const cleaned = normText(text);
-        const lower = cleaned.toLowerCase();
-        const glossaryMap = new Map(
-          Object.entries(glossary && typeof glossary === 'object' ? glossary : {}).map(([k, v]) => [
-            normText(k).toLowerCase(),
-            String(v),
-          ])
-        );
-        if (glossaryMap.size === 0 && NADER_PHRASES.has(lower)) {
-          return {
-            translation: NADER_PHRASES.get(lower),
-            coverage: 1,
-            unknown: [],
-            matchedTerms: [lower],
-            fuzzyTerms: [],
-            style,
-          };
-        }
-        const words = cleaned.split(/\s+/).filter(Boolean);
-        const out = [];
-        const unknown = [];
-        const matched = [];
-        const fuzzyTerms = [];
-        let meaningful = 0;
-        let covered = 0;
-        for (const raw of words) {
-          const w = raw.replace(/^[.,!?؟،؛:"'()]+|[.,!?؟،؛:"'()]+$/gu, '');
-          const lw = w.toLowerCase();
-          if (glossaryMap.has(lw)) {
-            const gVal = glossaryMap.get(lw);
-            out.push(gVal);
-            meaningful += 1;
-            covered += 1;
-            matched.push(`${w}->${gVal}[glossary]`);
-          } else if (NADER_LEXICON.has(lw)) {
-            const tr = NADER_LEXICON.get(lw);
-            if (tr) out.push(tr);
-            meaningful += 1;
-            covered += 1;
-            matched.push(`${w}->${tr || '(drop)'}`);
-          } else if (REVERSE_LEXICON.has(w)) {
-            const tr = REVERSE_LEXICON.get(w);
-            out.push(tr);
-            meaningful += 1;
-            covered += 1;
-            matched.push(`${w}->${tr}`);
-          } else {
-            const fz = w.length >= 4 ? naderAdapter.lookupFuzzy(w, 1) : { match: null };
-            if (fz.match && fz.match.translation) {
-              out.push(fz.match.translation);
-              meaningful += 1;
-              covered += 0.85;
-              fuzzyTerms.push(`${w}~${fz.match.word}->${fz.match.translation}`);
-              matched.push(`${w}~>${fz.match.translation}`);
-            } else {
-              meaningful += 1;
-              unknown.push(w);
-              out.push(w);
-            }
-          }
-        }
-        const coverage = meaningful ? Number(Math.min(1, covered / meaningful).toFixed(3)) : 0;
-        let translation = out.join(' ').trim();
-        if (style === 'formal' && translation) translation = `${translation}.`;
-        if (style === 'concise' && translation) translation = translation.replace(/\s+/g, ' ').trim();
-        return { translation, coverage, unknown, matchedTerms: matched, fuzzyTerms, style };
+        return naderLocalTranslate(text, { style, glossary });
       },
     };
     this.registerAtomic('nader', naderAdapter);
@@ -795,9 +607,8 @@ export class CompositeCapabilityCatalog {
       ['lang.nader_lookup_exact', 'language_translation', 'Exact lexicon lookup via Nader adapter.', false, (p, _c, a) => a.get('nader').lookupExact(p.term)],
       ['lang.nader_fuzzy_match', 'language_translation', 'Fuzzy spelling match (Levenshtein<=2) over Nader bilingual lexicon.', false, (p, _c, a) => a.get('nader').lookupFuzzy(p.term || '', p.maxDistance ?? 2)],
       ['lang.nader_translate_local', 'language_translation', 'Translate phrases/sentences locally with coverage, glossary & unknown tracking.', false, (p, _c, a) => a.get('nader').localTranslateText(p.text, p.style || 'neutral', p.glossary || null)],
-      ['lang.apply_style_register', 'language_translation', 'Adapt Persian/English phrasing to formal or concise register.', false, (p, _c, a) => {
-        const base = a.get('normText')(p.text);
-        return { styled: p.style === 'formal' ? `${base} (سبک رسمی)` : base, style: p.style || 'neutral' };
+      ['lang.apply_style_register', 'language_translation', 'Adapt Persian/English phrasing safely at word boundaries without substring corruption.', false, (p) => {
+        return { styled: naderStyleText(p.text, p.style || 'neutral', p.protectedTokens || []), style: p.style || 'neutral' };
       }],
 
       // Family 3: Philosophy & Conceptual Analysis (6)

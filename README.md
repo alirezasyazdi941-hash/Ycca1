@@ -59,3 +59,10 @@ attributeهای اختیاری: `data-position` (`right`/`left`)، `data-model`�
 - تقسیم بر اساس «حقیقت» انجام شده؛ هیچ حقیقتی هم در train و هم در val نیست.
 - روش استفاده: در `nlc.html` تب Memory & Data → وارد کردن JSON → اول train، بعد val. سپس با پیش‌تنظیم SMALL حداقل ۳۰ تا ۴۰ epoch آموزش بده و نتیجه را با ستون «Train LM» و «Val (LM+Dom)» بخوان.
 - با `gen_nlc_logic.py` می‌توان همین فایل‌ها را دوباره ساخت یا حقایق جدید اضافه کرد.
+
+## v6 — قشر مستقل Embedding آفلاین + فضای کاری VOID + دیکشنری نادر (`void.html` / `Nader.html`)
+
+- **`EmbeddingCortex` (`ycca-embed-*.js`)**: قشر برداری ۱۰۰٪ آفلاین شامل fallback قطعی (`RandomProjectionTFIDF`, `charNgramEmbed`, `PPMI+SVD`, `SimHash`), PCA/All-but-the-Top Whitening (`ycca-embed-whiten.js`), شاخص‌های هندسی Anisotropy / Effective Rank / Hubness / Mahalanobis Shift (`ycca-embed-meta.js`), کالیبراسیون برخط Platt / Isotonic PAVA (`ycca-embed-calib.js`), اندیس تطبیقی Float16 OPFS (`Flat` / `IVF` / `PQ` در `ycca-embed-index.js`), GraphRAG-lite PPR (`ycca-embed-graph.js`), و بازیابی Hybrid Cascade (`BM25F + char n-gram + Dense + RRF + MMR + CSLS + PPR` در `ycca-embed-hybrid.js`).
+- **اتصال به قشر NLC (`nlc-cog-adapter.js`)**: در صورت وجود چک‌پوینت NLC در `ycca-neural-db` از IDF-weighted token pooling و multi-vector `K=8` استفاده می‌کند و در نبود چک‌پوینت به fallback برداری قطعی برمی‌گردد.
+- **`Nader.html` + `ycca-mod-nader-lexicon.js`**: مترجم و دیکشنری ۱۰۰٪ آفلاین (بدون MyMemory و بدون شبکه) با پشتیبانی ZWNJ، نرمال‌سازی عربی/فارسی، مورفولوژی DP، حفاظت از Spanها (URL/ایمیل/کد/عدد/خط)، سبک‌نویسی مرزواژه (`نهان`/`شبکه`/`کاربر`) و دیتابیس محلی `obsidian-ice-rare`.
+

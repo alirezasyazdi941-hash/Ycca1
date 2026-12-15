@@ -1,7 +1,7 @@
 /**
- * Stage 7 / 11+: Dedicated Web Worker for Off-Thread Cognitive Execution.
- * Keeps UI main thread responsive during Tool RAG, APCA routing, Plan execution,
- * NLC Cortex analysis, conflict detection, and Supervisor calibration.
+ * Stage 7 / 11+: Dedicated Web Worker for Off-Thread Cognitive & Embedding Execution.
+ * Keeps UI main thread responsive during Embedding batching, Hybrid RAG Cascade,
+ * Tool RAG, APCA routing, Plan execution, Whitening, and Calibration.
  */
 
 import { CognitiveOrchestrator } from './ycca-cog-core.js';
@@ -41,6 +41,45 @@ self.onmessage = async (ev) => {
       self.postMessage({ type: 'installed', manifest });
     } catch (err) {
       self.postMessage({ type: 'install_error', error: String(err?.message || err) });
+    }
+    return;
+  }
+
+  if (msg.type === 'fit_whitening') {
+    try {
+      const res = await orchestrator.fitWhitening();
+      self.postMessage({ type: 'whitening_done', res });
+    } catch (err) {
+      self.postMessage({ type: 'whitening_error', error: String(err?.message || err) });
+    }
+    return;
+  }
+
+  if (msg.type === 'feedback') {
+    try {
+      const summary = await orchestrator.recordFeedback(msg.caseId, msg.accepted, msg.meta || {});
+      self.postMessage({ type: 'feedback_saved', summary });
+    } catch (err) {
+      self.postMessage({ type: 'feedback_error', error: String(err?.message || err) });
+    }
+    return;
+  }
+
+  if (msg.type === 'embed_batch') {
+    try {
+      const texts = Array.isArray(msg.texts) ? msg.texts : [];
+      const { vecs, elapsedMs, cacheHits } = orchestrator.embeddingCortex.embedBatch(texts);
+      const dim = orchestrator.embeddingCortex.dim;
+      const flat = new Float32Array(vecs.length * dim);
+      for (let i = 0; i < vecs.length; i++) {
+        flat.set(vecs[i], i * dim);
+      }
+      self.postMessage(
+        { type: 'embed_batch_done', id: msg.id, count: vecs.length, dim, elapsedMs, cacheHits, buffer: flat.buffer },
+        [flat.buffer]
+      );
+    } catch (err) {
+      self.postMessage({ type: 'error', id: msg.id, error: String(err?.message || err) });
     }
     return;
   }

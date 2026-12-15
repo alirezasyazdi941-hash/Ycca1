@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>دیکشنری و مترجم آفلاین نادر · Obsidian Ice</title>
+    <meta name="description" content="دیکشنری و مترجم دوزبانهٔ ۱۰۰٪ آفلاین نادر بدون هیچ فراخوانی شبکه، با پشتیبانی ZWNJ، مورفولوژی DP، Span محافظت‌شده و قفل واژگان." />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="stylesheet" href="./void-styles.css" />
+  </head>
+  <body>
+    <header class="void-header">
+      <div class="void-brand">
+        <span class="void-dot" aria-hidden="true"></span>
+        <h1 class="void-title">NADER · دیکشنری و مترجم ۱۰۰٪ آفلاین (obsidian-ice-rare)</h1>
+      </div>
+      <div class="void-meta">
+        <span id="nader-status" style="color: var(--ice-ok);">حالت: آفلاین مطلق (Zero Network)</span>
+        <span id="nader-lex-count">مدخل‌ها: —</span>
+        <a class="void-link" href="./void.html">VOID Workspace</a>
+        <a class="void-link" href="./">Lab</a>
+        <a class="void-link" href="./tests.html">Tests</a>
+      </div>
+    </header>
+
+    <main class="nader-grid">
+      <section class="nader-pane">
+        <h2 class="void-section-title">ترجمهٔ محلی دوزبانه (حفظ URL، ایمیل، کد، اعداد و ZWNJ)</h2>
+        <div class="void-query-bar">
+          <textarea
+            id="nader-input"
+            class="void-input void-textarea"
+            aria-label="متن ورودی برای ترجمه یا بررسی"
+          >Hello friend! `YCCA_Core` proof and truth https://local.test/1</textarea>
+
+          <div class="void-controls">
+            <select id="nader-style" class="void-input" style="width:auto;" aria-label="سبک بازنویسی">
+              <option value="neutral">سبک: خنثی (neutral)</option>
+              <option value="formal">سبک: رسمی (formal)</option>
+              <option value="concise">سبک: مختصر (concise)</option>
+              <option value="academic">سبک: علمی (academic)</option>
+            </select>
+            <select id="nader-domain" class="void-input" style="width:auto;" aria-label="دامنهٔ ابهام‌زدایی">
+              <option value="">دامنه: خودکار (بافت + بردار محلی)</option>
+              <option value="finance">finance (مالی)</option>
+              <option value="computing">computing (رایانش)</option>
+              <option value="physics">physics (فیزیک)</option>
+              <option value="engineering">engineering (مهندسی)</option>
+              <option value="biology">biology (زیست‌شناسی)</option>
+              <option value="nature">nature (طبیعت)</option>
+            </select>
+            <label class="void-check">
+              <input id="nader-bidi" type="checkbox" checked />
+              <span>کنترل Bidi</span>
+            </label>
+            <button id="btn-translate" class="void-btn primary" type="button">ترجمهٔ آفلاین</button>
+          </div>
+
+          <input
+            id="nader-glossary"
+            class="void-input"
+            type="text"
+            placeholder="قفل واژگان (Glossary Lock)، نمونه: YCCA_Token=YCCA_Token, friend=یار"
+          />
+        </div>
+
+        <div id="nader-coverage" class="verdict-line accept">آماده در حالت آفلاین مطلق.</div>
+        <div id="nader-output" class="answer-block"></div>
+
+        <h3 class="void-section-title">شواهد واژگانی و ابهام‌زدایی چندمعنایی</h3>
+        <ul id="nader-trace-list" class="void-list mono-small"></ul>
+      </section>
+
+      <aside class="nader-pane nader-pane-side">
+        <h2 class="void-section-title">جستجوی دقیق / فازی واژه (Levenshtein + Morph DP)</h2>
+        <div class="void-controls spacer-b">
+          <input id="lookup-word" class="void-input" type="text" value="frend" style="flex:1;" aria-label="واژه برای جستجو" />
+          <button id="btn-lookup" class="void-btn primary" type="button">جستجو</button>
+        </div>
+        <div id="lookup-result" class="mono-small spacer-b pre-line"></div>
+
+        <h2 class="void-section-title spacer-t">افزودن واژه به حافظهٔ محلی (obsidian-ice-rare)</h2>
+        <div class="void-controls spacer-b">
+          <input id="custom-src" class="void-input" type="text" placeholder="واژهٔ مبدأ (مثلاً quantum)" />
+          <input id="custom-trg" class="void-input" type="text" placeholder="معادل فارسی/انگلیسی (مثلاً کوانتومی)" />
+          <input id="custom-hint" class="void-input" type="text" placeholder="دامنه/راهنمای بافت (اختیاری)" />
+          <button id="btn-add-custom" class="void-btn" type="button">ذخیرهٔ افزایشی در IndexedDB</button>
+        </div>
+        <div id="custom-status" class="mono-small spacer-b"></div>
+
+        <h2 class="void-section-title spacer-t">تاریخچهٔ ترجمه‌های محلی</h2>
+        <ul id="nader-history-list" class="void-list mono-small"></ul>
+      </aside>
+    </main>
+
+    <script type="module">
+      import {
+        buildIndex,
+        fuzzyLookup,
+        localTranslateText,
+        lookupExact,
+        NaderMemoryStore,
+        parseSeed,
+      } from './ycca-mod-nader-lexicon.js';
+      import { EmbeddingCortex } from './ycca-embed-core.js';
+
+      const el = (id) => document.getElementById(id);
+      const store = new NaderMemoryStore();
+      const cortex = new EmbeddingCortex();
+      let lexiconIndex = buildIndex(parseSeed(), []);
+
+      function parseGlossary(raw) {
+        const out = {};
+        for (const pair of String(raw || '').split(/[,،;\n]+/)) {
+          const idx = pair.indexOf('=');
+          if (idx > 0) {
+            const k = pair.slice(0, idx).trim();
+            const v = pair.slice(idx + 1).trim();
+            if (k && v) out[k] = v;
+          }
+        }
+        return out;
+      }
+
+      async function hydrateCustomLexicon() {
+        const customEntries = await store.listCustomEntries();
+        for (const e of customEntries) {
+          lexiconIndex.addEntry(e, 'customLexicon');
+        }
+        el('nader-lex-count').textContent = `مدخل‌ها: ${lexiconIndex.entryCount} (آفلاین)`;
+      }
+
+      async function renderHistory() {
+        const items = await store.listHistory(12);
+        const ul = el('nader-history-list');
+        ul.innerHTML = '';
+        if (!items.length) {
+          ul.innerHTML = '<li class="void-item">تاریخچه‌ای ثبت نشده است.</li>';
+          return;
+        }
+        for (const h of items) {
+          const li = document.createElement('li');
+          li.className = 'void-item';
+          li.textContent = `[${Math.round(h.coverage * 100)}% · ${h.style}] ${h.sourceText.slice(0, 32)} → ${h.translation.slice(0, 40)}`;
+          ul.appendChild(li);
+        }
+      }
+
+      async function runTranslation(saveHistory = true) {
+        const text = el('nader-input').value;
+        const style = el('nader-style').value;
+        const domain = el('nader-domain').value;
+        const bidi = el('nader-bidi').checked;
+        const glossary = parseGlossary(el('nader-glossary').value);
+
+        const res = localTranslateText(text, {
+          index: lexiconIndex,
+          style,
+          domain,
+          bidi,
+          glossary: Object.keys(glossary).length ? glossary : null,
+          embedFn: (t) => cortex.embed(t).vec,
+        });
+
+        el('nader-coverage').textContent =
+          `پوشش: ${Math.round(res.coverage * 100)}% · سبک: ${res.style} · اسپن‌های محافظت‌شده: ${res.spansPreserved} · حالت: آفلاین مطلق`;
+        el('nader-output').textContent = res.translation || '—';
+
+        const ul = el('nader-trace-list');
+        ul.innerHTML = '';
+        const rows = [
+          `تطبیق‌ها: ${res.matchedTerms.join(' | ') || '—'}`,
+          `تطبیق فازی: ${res.fuzzyTerms.join(' | ') || '—'}`,
+          `واژگان ناشناخته: ${res.unknown.join('، ') || 'ندارد'}`,
+          `چندمعنایی: ${res.polysemyCases.map((p) => `${p.word}→${p.chosen} (${p.domain})`).join(' | ') || '—'}`,
+          `شواهد: ${res.evidenceRefs.join(', ') || '—'}`,
+        ];
+        for (const r of rows) {
+          const li = document.createElement('li');
+          li.className = 'void-item';
+          li.textContent = r;
+          ul.appendChild(li);
+        }
+
+        if (saveHistory && text.trim()) {
+          await store.recordHistory({
+            sourceText: text,
+            translation: res.translation,
+            style,
+            coverage: res.coverage,
+          });
+          await renderHistory();
+        }
+      }
+
+      function runLookup() {
+        const w = el('lookup-word').value;
+        const fullText = el('nader-input').value;
+        const domain = el('nader-domain').value;
+        const ctx = { fullText, domain, embedFn: (t) => cortex.embed(t).vec };
+        const exact = lookupExact(w, lexiconIndex, ctx);
+        const fz = fuzzyLookup(w, { maxDistance: 2, index: lexiconIndex, context: ctx });
+        if (exact) {
+          el('lookup-result').textContent = `دقیق: ${exact.word} → ${exact.translation} [${exact.domain}] (${exact.source})`;
+        } else if (fz.match) {
+          el('lookup-result').textContent = `فازی (فاصله=${fz.distance}): ${fz.match.word} → ${fz.match.translation} [${fz.match.domain}]`;
+        } else {
+          el('lookup-result').textContent = 'مدخل مشابهی در واژه‌نامهٔ آفلاین یافت نشد.';
+        }
+      }
+
+      document.addEventListener('DOMContentLoaded', async () => {
+        await hydrateCustomLexicon();
+        await renderHistory();
+        el('btn-translate').addEventListener('click', () => void runTranslation(true));
+        el('btn-lookup').addEventListener('click', runLookup);
+        el('btn-add-custom').addEventListener('click', async () => {
+          const src = el('custom-src').value.trim();
+          const trg = el('custom-trg').value.trim();
+          const hint = el('custom-hint').value.trim();
+          if (!src || !trg) {
+            el('custom-status').textContent = 'واژهٔ مبدأ و معادل هر دو الزامی هستند.';
+            return;
+          }
+          const rec = await store.saveCustomEntry(src, trg, 'custom', hint);
+          lexiconIndex.addEntry(rec, 'customLexicon');
+          el('nader-lex-count').textContent = `مدخل‌ها: ${lexiconIndex.entryCount} (آفلاین)`;
+          el('custom-status').textContent = `ذخیره شد: ${rec.src} → ${rec.trg}`;
+          el('custom-src').value = '';
+          el('custom-trg').value = '';
+          el('custom-hint').value = '';
+        });
+
+        await runTranslation(false);
+        runLookup();
+      });
+    </script>
+  </body>
+</html>

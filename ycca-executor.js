@@ -1,6 +1,6 @@
 /**
- * Stage 4 & Stage 6: Plan Executor (Sequential/Parallel, Budget, Retries, Fallback)
- * and Hybrid Metacognitive Supervisor (Symbolic rules + NLC Uncertainty + Side-Effect & Budget audit).
+ * Stage 4 & Stage 6+: Plan Executor (Sequential/Parallel, Budget, Retries, Fallback, Plan Reuse)
+ * and Hybrid Metacognitive Supervisor (Symbolic + Embedding Contradiction + NLC Uncertainty).
  * @module ycca-executor
  */
 
@@ -27,7 +27,6 @@ export class PlanExecutor {
     const tStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const steps = (plan.steps || []).slice(0, maxSteps);
 
-    // Group steps by parallelGroup preserving order of first appearance
     const groups = [];
     const groupMap = new Map();
     for (const step of steps) {
@@ -69,6 +68,7 @@ export class PlanExecutor {
               workspace,
               capability: step.capability,
               nlcAdapter: options.nlcAdapter || null,
+              embeddingCortex: options.embeddingCortex || null,
             });
             if (result.ok) break;
           }
@@ -113,14 +113,7 @@ export class PlanExecutor {
 }
 
 /**
- * Stage 6 & 14: Hybrid Metacognitive Supervisor
- * Combines:
- * - Symbolic rules (conflict detection, evidence coverage, mandatory RAG citations)
- * - NLC uncertainty calibration (epistemicScore, normalizedEntropy)
- * - Budget audit (maxSteps, maxLatencyMs)
- * - Explicit side-effects guard
- *
- * Output verdict: 'accept' | 'independent_verification' | 'clarification' | 'abstain'
+ * Hybrid Metacognitive Supervisor: Symbolic + Semantic Embedding Conflict Check + Calibrated Uncertainty
  */
 export class MetacognitiveSupervisor {
   evaluate(plan, workspace, options = {}) {
@@ -129,9 +122,15 @@ export class MetacognitiveSupervisor {
     const nlc = plan?.nlcCalibration || null;
     const strategy = plan?.strategy || 'knowledge_retrieval';
 
-    const conflicts = workspace.detectConflicts(nlc);
+    const conflicts = workspace.detectConflicts(nlc, {
+      embeddingCortex: options.embeddingCortex || null,
+    });
     if (conflicts.length > 0) {
       reasons.push(`Detected ${conflicts.length} contradiction(s) across claims.`);
+    }
+
+    if (plan?.meta?.ood) {
+      warnings.push(`Distribution shift detected (Mahalanobis=${Number(plan.meta.mahalanobis || 0).toFixed(2)}).`);
     }
 
     const claims = workspace.claims || [];
@@ -223,6 +222,7 @@ export class MetacognitiveSupervisor {
         stepsExecuted: workspace.toolTraces.length,
         budgetExhausted,
         sideEffectBlocked,
+        oodDetected: Boolean(plan?.meta?.ood),
       },
     };
   }

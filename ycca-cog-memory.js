@@ -1,8 +1,9 @@
 /**
- * Stage 7: Structured Working & Long-Term Experience Memory + NLC Continual Hooks.
+ * Stage 7+: Structured Working & Long-Term Experience Memory + Vector Recall + Dual Calibration (ECE/Brier).
  *
  * Uses local IndexedDB ("ycca-cog-memory-db") with Node.js in-memory fallback.
- * Strictly offline / privacy-preserving. Never fabricates or leaks eval splits.
+ * Strictly offline / privacy-preserving. Stores experience vectors, plan signatures,
+ * rejected/hard-negative markers, and reports Retrieval vs Answer ECE/Brier separately.
  * @module ycca-cog-memory
  */
 
@@ -30,49 +31,79 @@ function openCogDB() {
     const req = indexedDB.open(COG_DB_NAME, COG_DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains('experiences')) {
-        db.createObjectStore('experiences', { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains('module_stats')) {
-        db.createObjectStore('module_stats', { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains('installed_modules')) {
-        db.createObjectStore('installed_modules', { keyPath: 'id' });
-      }
+      if (!db.objectStoreNames.contains('experiences')) db.createObjectStore('experiences', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('module_stats')) db.createObjectStore('module_stats', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('installed_modules')) db.createObjectStore('installed_modules', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
+function cosineArr(a, b) {
+  if (!a || !b || a.length !== b.length || a.length === 0) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  const d = Math.sqrt(na) * Math.sqrt(nb);
+  return d > 0 ? dot / d : 0;
+}
+
 export class CognitiveMemoryStore {
-  constructor({ maxExperiences = 500, nlcModel = null } = {}) {
+  constructor({ maxExperiences = 500, nlcModel = null, embeddingCortex = null } = {}) {
     this.maxExperiences = maxExperiences;
     this.nlcModel = nlcModel;
+    this.embeddingCortex = embeddingCortex;
   }
 
   attachNlcModel(nlcModel) {
     this.nlcModel = nlcModel;
   }
 
+  attachEmbeddingCortex(cortex) {
+    this.embeddingCortex = cortex || null;
+  }
+
   async saveExperience(entry) {
+    let vec = Array.isArray(entry.vec) ? entry.vec : null;
+    if (!vec && this.embeddingCortex && entry.query) {
+      try {
+        const emb = this.embeddingCortex.embed(String(entry.query));
+        if (emb?.vec) vec = Array.from(emb.vec, (x) => Number(x.toFixed(5)));
+      } catch {
+        vec = null;
+      }
+    }
+
     const record = {
       id: entry.id || `cogexp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       query: String(entry.query || ''),
       intent: String(entry.intent || 'general'),
+      lang: String(entry.lang || (/[\u0600-\u06FF]/.test(String(entry.query || '')) ? 'fa' : 'en')),
+      domain: String(entry.domain || 'general'),
       modulesExecuted: Array.isArray(entry.modulesExecuted) ? entry.modulesExecuted : [],
       modulesEffective: Array.isArray(entry.modulesEffective) ? entry.modulesEffective : [],
+      planSignature: entry.planSignature || (Array.isArray(entry.modulesExecuted) ? entry.modulesExecuted.join('->') : ''),
       strategy: String(entry.strategy || 'knowledge_retrieval'),
       verdict: String(entry.verdict || 'abstain'),
       confidence: Number(entry.confidence ?? 0),
+      retrievalConfidence: Number(entry.retrievalConfidence ?? entry.confidence ?? 0),
+      answerConfidence: Number(entry.answerConfidence ?? entry.confidence ?? 0),
       answer: String(entry.answer || ''),
       elapsedMs: Number(entry.elapsedMs ?? 0),
       success: Boolean(entry.success),
+      rejected: Boolean(entry.rejected ?? (entry.verdict === 'abstain' || entry.accepted === false)),
       usedFallback: Boolean(entry.usedFallback),
       nlcMode: String(entry.nlcMode || 'deterministic_fallback'),
       error: entry.error || null,
       claimCount: Number(entry.claimCount ?? 0),
       conflictCount: Number(entry.conflictCount ?? 0),
+      vec,
       timestamp: entry.timestamp || new Date().toISOString(),
     };
 
@@ -93,7 +124,6 @@ export class CognitiveMemoryStore {
       });
     }
 
-    // Optional lightweight NLC continual hook (only when explicitly verified and accepted, no heavy training)
     this._forwardToNlcContinual(record);
     return record;
   }
@@ -139,14 +169,27 @@ export class CognitiveMemoryStore {
     return list.slice(0, limit);
   }
 
+  /**
+   * بازیابی تجربه‌های مشابه با شباهت برداری (EmbeddingCortex) + هم‌پوشانی توکن
+   */
   async findSimilarExperiences(query, limit = 5) {
+    const rawQ = String(query || '').trim();
+    if (!rawQ) return [];
     const tokens = new Set(
-      String(query || '')
+      rawQ
         .toLowerCase()
         .split(/[\s،,.;:!?؟]+/u)
         .filter((t) => t.length >= 2)
     );
-    if (tokens.size === 0) return [];
+    let qVec = null;
+    if (this.embeddingCortex) {
+      try {
+        qVec = this.embeddingCortex.embed(rawQ).vec;
+      } catch {
+        qVec = null;
+      }
+    }
+
     const all = await this.listExperiences(200);
     return all
       .map((exp) => {
@@ -155,8 +198,21 @@ export class CognitiveMemoryStore {
           .split(/[\s،,.;:!?؟]+/u)
           .filter((t) => t.length >= 2);
         const hits = expTokens.filter((t) => tokens.has(t)).length;
-        const sim = expTokens.length ? hits / Math.max(tokens.size, expTokens.length) : 0;
-        return { experience: exp, similarity: Number(sim.toFixed(3)) };
+        const jaccard = expTokens.length && tokens.size ? hits / Math.max(tokens.size, expTokens.length) : 0;
+
+        let vecSim = 0;
+        if (qVec) {
+          const expVec = exp.vec || (this.embeddingCortex ? this.embeddingCortex.embed(exp.query).vec : null);
+          if (expVec && expVec.length === qVec.length) {
+            vecSim = Math.max(0, cosineArr(qVec, expVec));
+          }
+        }
+        const sim = qVec ? 0.68 * vecSim + 0.32 * jaccard : jaccard;
+        return {
+          experience: exp,
+          similarity: Number(sim.toFixed(3)),
+          vectorSimilarity: Number(vecSim.toFixed(3)),
+        };
       })
       .filter((x) => x.similarity >= 0.25)
       .sort((a, b) => b.similarity - a.similarity)
@@ -237,6 +293,10 @@ export class CognitiveMemoryStore {
         avgLatencyMs: 0,
         ece: 0,
         brier: 0,
+        retrievalEce: 0,
+        retrievalBrier: 0,
+        answerEce: 0,
+        answerBrier: 0,
       };
     }
 
@@ -246,7 +306,8 @@ export class CognitiveMemoryStore {
     let clarifies = 0;
     let fallbacks = 0;
     let latencySum = 0;
-    const confidences = [];
+    const ansConfs = [];
+    const retConfs = [];
     const correctFlags = [];
 
     for (const e of exps) {
@@ -257,13 +318,23 @@ export class CognitiveMemoryStore {
 
       if (e.usedFallback) fallbacks += 1;
       latencySum += Number(e.elapsedMs || 0);
-      const conf = Math.max(0, Math.min(1, Number(e.confidence || 0)));
-      confidences.push(conf);
-      // Calibrated target: accepted & high-claim success or appropriately abstained
+      const ansC = Math.max(0, Math.min(1, Number(e.answerConfidence ?? e.confidence ?? 0)));
+      const retC = Math.max(0, Math.min(1, Number(e.retrievalConfidence ?? e.confidence ?? 0)));
+      ansConfs.push(ansC);
+      retConfs.push(retC);
       correctFlags.push(e.success && e.verdict === 'accept' ? 1 : 0);
     }
 
-    const avgConf = confidences.reduce((s, c) => s + c, 0) / total;
+    const avgConf = ansConfs.reduce((s, c) => s + c, 0) / total;
+    const answerEce = expectedCalibrationError(ansConfs, correctFlags, 10);
+    const answerBrier = brierScore(ansConfs, correctFlags);
+    const retrievalEce = this.embeddingCortex?.calibrator?.history?.length
+      ? this.embeddingCortex.calibrator.getSummary().overall.ece
+      : expectedCalibrationError(retConfs, correctFlags, 10);
+    const retrievalBrier = this.embeddingCortex?.calibrator?.history?.length
+      ? this.embeddingCortex.calibrator.getSummary().overall.brier
+      : brierScore(retConfs, correctFlags);
+
     return {
       totalExperiences: total,
       acceptRate: Number((accepts / total).toFixed(4)),
@@ -273,12 +344,16 @@ export class CognitiveMemoryStore {
       fallbackRate: Number((fallbacks / total).toFixed(4)),
       avgConfidence: Number(avgConf.toFixed(4)),
       avgLatencyMs: Number((latencySum / total).toFixed(2)),
-      ece: expectedCalibrationError(confidences, correctFlags, 10),
-      brier: brierScore(confidences, correctFlags),
+      ece: answerEce,
+      brier: answerBrier,
+      retrievalEce,
+      retrievalBrier,
+      answerEce,
+      answerBrier,
     };
   }
 
-  async generateCognitiveBenchmarkMarkdown({ nlcStatus = null, corpusStats = null, moduleStats = null } = {}) {
+  async generateCognitiveBenchmarkMarkdown({ nlcStatus = null, corpusStats = null, moduleStats = null, embeddingHealth = null } = {}) {
     const telemetry = await this.getTelemetrySummary();
     const stats = moduleStats || (await this.loadModuleStats());
     const recent = await this.listExperiences(10);
@@ -301,15 +376,36 @@ export class CognitiveMemoryStore {
       `| Clarification Rate | ${(telemetry.clarificationRate * 100).toFixed(1)}% |`,
       `| Fallback Usage Rate | ${(telemetry.fallbackRate * 100).toFixed(1)}% |`,
       `| Mean Calibrated Confidence | ${telemetry.avgConfidence.toFixed(4)} |`,
-      `| Expected Calibration Error (ECE) | ${telemetry.ece.toFixed(6)} |`,
-      `| Brier Score | ${telemetry.brier.toFixed(6)} |`,
+      `| Expected Calibration Error (ECE) · Answer | ${telemetry.answerEce.toFixed(6)} |`,
+      `| Brier Score · Answer | ${telemetry.answerBrier.toFixed(6)} |`,
+      `| Expected Calibration Error (ECE) · Retrieval | ${telemetry.retrievalEce.toFixed(6)} |`,
+      `| Brier Score · Retrieval | ${telemetry.retrievalBrier.toFixed(6)} |`,
       `| Mean Latency | ${telemetry.avgLatencyMs.toFixed(2)} ms |`,
+    ];
+
+    if (embeddingHealth) {
+      lines.push(
+        '',
+        '## Embedding Cortex Geometry Health',
+        '',
+        '| Metric | Value |',
+        '|---|---|',
+        `| Anisotropy | ${embeddingHealth.anisotropy} |`,
+        `| Effective Rank | ${embeddingHealth.effectiveRank} / ${embeddingHealth.dim} |`,
+        `| Hubness | ${embeddingHealth.hubness} |`,
+        `| OOV Rate | ${(embeddingHealth.oovRate * 100).toFixed(2)}% |`,
+        `| Index Type | ${embeddingHealth.indexType} (${embeddingHealth.indexSize} vectors) |`,
+        `| Whitening | ${embeddingHealth.whiteningActive ? embeddingHealth.whiteningVersion : 'off'} |`
+      );
+    }
+
+    lines.push(
       '',
       '## Module Reliability Stats',
       '',
       '| Module ID | Calls | Successes | Failures | Fallbacks | Avg Latency (ms) |',
-      '|---|---:|---:|---:|---:|---:|',
-    ];
+      '|---|---:|---:|---:|---:|---:|'
+    );
 
     for (const [id, st] of Object.entries(stats || {})) {
       lines.push(`| ${id} | ${st.calls || 0} | ${st.successes || 0} | ${st.failures || 0} | ${st.fallbacksUsed || 0} | ${st.avgLatencyMs || 0} |`);

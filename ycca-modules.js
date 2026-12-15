@@ -1,11 +1,11 @@
 /**
- * Stage 8 & Stage 12–13: Specialized Domain Modules & Local Dataset Adapters.
+ * Stage 8 & Stage 12–13+: Specialized Domain Modules & Local Dataset Adapters.
  *
  * Registers 7 specialized modules in ModuleRegistry:
  *   1. math.logic           (arithmetic, linear equations, DPLL syllogisms, proof steps)
- *   2. language.translation (Nader dictionary/fuzzy/glossary + FA/EN normalization)
+ *   2. language.translation (standalone ycca-mod-nader-lexicon.js v1.2.0: DP morph/fuzzy/spans/glossary/RARE)
  *   3. philosophy.analysis  (local epistemic/conceptual graph with "تحلیل چارچوبی")
- *   4. knowledge.rag        (LocalKnowledgeIndex: JSON/JSONL/CSV/MD/TXT, BM25 + NLC hybrid, anti-leakage)
+ *   4. knowledge.rag        (LocalKnowledgeIndex powered by EmbeddingCortex + HybridRetriever Cascade)
  *   5. science.physics      (deterministic physics formulas, mechanics, SI unit conversions)
  *   6. astronomy.aerospace  (escape velocity, orbital speed, light travel time, solar system facts)
  *   7. engineering.coding   (Big-O complexity lookup, binary/hex/dec conversions, JSON/code checks)
@@ -16,6 +16,7 @@
 
 import { LocalKnowledgeIndex, parseLocalCorpusText } from './ycca-cog-rag.js';
 import { solve as dpllSolve } from './ycca-logic.js';
+import { buildNaderLexiconModule } from './ycca-mod-nader-lexicon.js';
 
 const STANDARD_OUTPUT_SCHEMA = {
   type: 'object',
@@ -279,7 +280,6 @@ function buildMathLogicModule(nlcAdapter = null) {
       });
     }
 
-    // Optional NLC reasoning trace signal as supplementary evidence (never overrides symbolic solver)
     const activeNlc = context?.nlcAdapter || nlcAdapter;
     if (claims.length > 0 && activeNlc?.getStatus?.().loaded) {
       try {
@@ -303,84 +303,7 @@ function buildMathLogicModule(nlcAdapter = null) {
       evidence,
       conflicts: [],
       confidence: conf,
-      meta: { module: 'math.logic', deterministic: true },
-    };
-  };
-
-  return { manifest, handler };
-}
-
-function buildLanguageTranslationModule() {
-  const manifest = {
-    id: 'language.translation',
-    version: '1.1.0',
-    domain: ['language', 'translation', 'nader'],
-    capabilities: ['lang.nader_translate_local', 'lang.nader_lookup_exact', 'lang.nader_fuzzy_match', 'lang.normalize_bilingual'],
-    description: 'Nader dictionary, fuzzy spelling matcher (Levenshtein<=2), glossary enforcement, FA/EN normalization, and coverage tracking.',
-    input_schema: STANDARD_INPUT_SCHEMA,
-    output_schema: STANDARD_OUTPUT_SCHEMA,
-    deterministic: true,
-    sideEffects: false,
-    permissions: ['lexicon'],
-    fallback: ['knowledge.rag'],
-    enabled: true,
-    tests: ['Hello friend => سلام دوست'],
-    examples: ['Hello friend', 'ترجمه کن: Hello friend', 'translate proof'],
-  };
-
-  const handler = async (input, _context, catalog) => {
-    const raw = String(input.query || '').trim();
-    const target = raw
-      .replace(/^(?:لطفاً\s*)?(?:ترجمه\s*کن|ترجمهٔ|ترجمه|معنی|به فارسی ترجمه کن|به انگلیسی ترجمه کن|translate(?:\s+to\s+\w+)?)\s*[:：\-]?\s*/iu, '')
-      .replace(/^["'«»]+|["'«»]+$/gu, '')
-      .trim() || raw;
-
-    const res = await catalog.invoke('lang.nader_translate_local', {
-      text: target,
-      style: input.style || 'neutral',
-      glossary: input.glossary || null,
-    });
-
-    const evId = 'language.translation:ev:nader';
-    const coveragePct = Math.round((res.coverage || 0) * 100);
-    const unknownNote = res.unknown?.length ? ` | unknown: [${res.unknown.join(', ')}]` : '';
-    const fuzzyNote = res.fuzzyTerms?.length ? ` | fuzzy: [${res.fuzzyTerms.join(', ')}]` : '';
-
-    const evidence = [
-      {
-        id: evId,
-        source: 'nader-local-lexicon-adapter',
-        detail: `Matched: ${res.matchedTerms?.join(', ') || 'none'} | coverage=${res.coverage}${fuzzyNote}${unknownNote}`,
-        strength: Math.max(0.25, res.coverage || 0),
-      },
-    ];
-
-    const claims =
-      res.coverage > 0
-        ? [
-            {
-              id: 'language.translation:cl:1',
-              module: 'language.translation',
-              text: `ترجمهٔ محلی: «${res.translation}» (پوشش واژگان: ${coveragePct}%${res.unknown?.length ? `، واژگان ناشناخته: ${res.unknown.join('، ')}` : ''})`,
-              textEn: `Local translation: "${res.translation}" (coverage: ${coveragePct}%)`,
-              confidence: Math.max(0.4, res.coverage),
-              evidence: [evId],
-            },
-          ]
-        : [];
-
-    return {
-      claims,
-      evidence,
-      conflicts: [],
-      confidence: claims.length ? claims[0].confidence : 0.1,
-      meta: {
-        translation: res.translation,
-        coverage: res.coverage,
-        unknown: res.unknown,
-        fuzzyTerms: res.fuzzyTerms || [],
-        style: res.style,
-      },
+      meta: { module: 'math.logic', deterministic: true, nlc: activeNlc?.getStatus?.().loaded ? 'loaded' : 'fallback' },
     };
   };
 
@@ -481,10 +404,10 @@ function buildPhilosophyAnalysisModule() {
 function buildKnowledgeRagModule(knowledgeIndex) {
   const manifest = {
     id: 'knowledge.rag',
-    version: '1.2.0',
+    version: '2.0.0',
     domain: ['knowledge', 'rag', 'facts', 'reasoning'],
     capabilities: ['rag.bm25_retrieve', 'rag.format_citations', 'rag.assess_grounding_coverage'],
-    description: 'Offline local multi-format RAG (BM25 + NLC cosine similarity, anti-leakage split guard, mandatory source citations).',
+    description: 'EmbeddingCortex + HybridRetriever Cascade (BM25F + char n-gram + NLC/Fallback Dense + RRF + MMR + CSLS + Graph PPR + Calibrator, zero external network).',
     input_schema: STANDARD_INPUT_SCHEMA,
     output_schema: STANDARD_OUTPUT_SCHEMA,
     deterministic: true,
@@ -500,27 +423,47 @@ function buildKnowledgeRagModule(knowledgeIndex) {
     if (context?.nlcAdapter) {
       knowledgeIndex.setNlcAdapter(context.nlcAdapter);
     }
-    const res = knowledgeIndex.search(input.query, { topK: 3, minScore: 0.42 });
+    const res = knowledgeIndex.search(input.query, {
+      topK: input.topK ?? 3,
+      minScore: input.minScore ?? 0.2,
+      mode: input.mode || 'cascade_ppr',
+      useHyDE: Boolean(input.useHyDE ?? false),
+    });
 
     const claims = [];
     const evidence = [];
+    const retrievalTrace = [];
 
     res.hits.forEach((hit, idx) => {
       const evId = `knowledge.rag:ev:${hit.doc.id || idx + 1}`;
-      const strength = Number(Math.min(0.95, 0.45 + hit.tokenCoverage * 0.48 + hit.semScore * 0.15).toFixed(3));
+      const calConf = Number(
+        Math.min(0.96, Math.max(0.4, (hit.calibratedConfidence ?? 0.5) * 0.65 + (hit.tokenCoverage || 0) * 0.35 + (hit.raptorMatched ? 0.04 : 0))).toFixed(3)
+      );
       evidence.push({
         id: evId,
         source: hit.doc.source || `local-corpus#${hit.doc.id}`,
         detail: `${hit.doc.title || 'Fact'}: ${hit.doc.text}`,
-        strength,
+        strength: calConf,
       });
       claims.push({
         id: `knowledge.rag:cl:${hit.doc.id || idx + 1}`,
         module: 'knowledge.rag',
         text: `${hit.doc.text} (منبع: ${hit.doc.source})`,
         textEn: `${hit.doc.text} (Source: ${hit.doc.source})`,
-        confidence: strength,
+        confidence: calConf,
         evidence: [evId],
+      });
+      retrievalTrace.push({
+        id: hit.doc.id,
+        source: hit.doc.source,
+        bm25Rank: hit.bm25Rank,
+        denseRank: hit.denseRank,
+        rrfScore: hit.rrfScore,
+        cslsScore: hit.cslsScore,
+        calibratedConfidence: hit.calibratedConfidence,
+        pprContribution: hit.pprContribution,
+        maxSimScore: hit.maxSimScore,
+        score: hit.score,
       });
     });
 
@@ -536,6 +479,10 @@ function buildKnowledgeRagModule(knowledgeIndex) {
         coverage: res.coverage,
         queryTokens: res.queryTokens,
         skippedEvalLeakage: knowledgeIndex.skippedEvalLeakage,
+        embeddingMethod: knowledgeIndex.cortex._activeMethodTag(),
+        distributionShift: res.distributionShift,
+        traceSummary: res.trace,
+        retrievalTrace,
       },
     };
   };
@@ -566,7 +513,6 @@ function buildPhysicsModule() {
     const claims = [];
     const evidence = [];
 
-    // 1. Speed conversion: km/h -> m/s
     const kmhMatch = q.match(/(-?\d+(?:\.\d+)?)\s*(?:km\/h|kmh|کیلومتر\s*بر\s*ساعت)/iu);
     if (kmhMatch) {
       const kmh = Number(kmhMatch[1]);
@@ -583,7 +529,6 @@ function buildPhysicsModule() {
       });
     }
 
-    // 2. Newton F = m * a
     const mMatch = q.match(/(?:m|mass|جرم)\s*[=:]?\s*(\d+(?:\.\d+)?)/i);
     const aMatch = q.match(/(?:a|accel|شتاب)\s*[=:]?\s*(\d+(?:\.\d+)?)/i);
     if (mMatch && aMatch) {
@@ -602,7 +547,6 @@ function buildPhysicsModule() {
       });
     }
 
-    // 3. Kinetic energy KE = 0.5 * m * v^2
     const vMatch = q.match(/(?:v|velocity|speed|سرعت)\s*[=:]?\s*(\d+(?:\.\d+)?)/i);
     if (mMatch && vMatch && /(انرژی|جنبشی|kinetic|energy)/iu.test(q)) {
       const m = Number(mMatch[1]);
@@ -620,7 +564,6 @@ function buildPhysicsModule() {
       });
     }
 
-    // 4. Conceptual Newton/energy explanation when no numeric args provided
     if (claims.length === 0 && /(فیزیک|نیوتن|نیرو|انرژی جنبشی|شتاب|physics|newton|kinetic|momentum)/iu.test(q)) {
       const evId = 'science.physics:ev:law-ref';
       evidence.push({
@@ -690,7 +633,6 @@ function buildAstronomyModule() {
     }
 
     if (claims.length === 0 && /(سرعت گریز|escape velocity)/iu.test(q)) {
-      // v_e = sqrt(2 * GM_earth / R_earth) with GM = 3.986004418e14, R = 6371000m
       const ve = Math.sqrt((2 * 3.986004418e14) / 6371000) / 1000;
       const evId = 'astronomy.aerospace:ev:escape-earth';
       evidence.push({ id: evId, source: 'astrophysics#escape-velocity', detail: `v_e = sqrt(2GM/R) = ${ve.toFixed(3)} km/s (Earth)`, strength: 0.98 });
@@ -748,7 +690,6 @@ function buildEngineeringCodingModule() {
     const claims = [];
     const evidence = [];
 
-    // 1. Hex/Binary/Decimal conversion
     const hexMatch = q.match(/0x([0-9a-f]+)/i);
     const decToBase = q.match(/(\d+)\s*(?:به|to)\s*(?:باینری|دودویی|هگز|hex|binary)/iu);
     if (hexMatch) {
@@ -777,7 +718,6 @@ function buildEngineeringCodingModule() {
       });
     }
 
-    // 2. Algorithm Big-O complexity
     if (claims.length === 0 && /(binary search|جستجوی دودویی|پیچیدگی|big-o|quicksort|mergesort|الگوریتم|hash table)/iu.test(q)) {
       let summaryFa = 'پیچیدگی الگوریتم‌ها: جستجوی دودویی O(log n)، جدول درهم‌سازی (میانگین) O(1)، مرتب‌سازی ادغامی (Merge Sort) O(n log n) و مرتب‌سازی سریع در بدترین حالت O(n²).';
       let summaryEn = 'Algorithm complexities: Binary Search O(log n), Hash Table avg O(1), Merge Sort O(n log n), Quicksort worst O(n^2).';
@@ -797,7 +737,6 @@ function buildEngineeringCodingModule() {
       });
     }
 
-    // 3. Inline JSON validator
     const jsonSnippet = String(input.query || '').match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
     if (claims.length === 0 && jsonSnippet) {
       let valid = false;
@@ -828,7 +767,7 @@ function buildEngineeringCodingModule() {
 }
 
 /**
- * Hydrate additional local knowledge records from the local JSON/JSONL corpora
+ * Hydrate additional local knowledge records from local JSON/JSONL corpora
  * with strict anti-leakage filtering (never loads validation/val/test/ood).
  */
 export async function loadLocalCorpusExtensions() {
@@ -869,14 +808,21 @@ export async function loadLocalCorpusExtensions() {
  * and return knowledgeIndex + registered module IDs.
  */
 export function registerCoreModules(registry, extraCorpusDocs = [], options = {}) {
-  const knowledgeIndex = options.knowledgeIndex || new LocalKnowledgeIndex([...BUILTIN_CORPUS, ...extraCorpusDocs]);
+  const knowledgeIndex =
+    options.knowledgeIndex ||
+    new LocalKnowledgeIndex([...BUILTIN_CORPUS, ...extraCorpusDocs], {
+      nlcAdapter: options.nlcAdapter || null,
+      embeddingCortex: options.embeddingCortex || null,
+    });
+
   if (options.nlcAdapter) {
     knowledgeIndex.setNlcAdapter(options.nlcAdapter);
   }
 
+  const naderMod = buildNaderLexiconModule();
   const defs = [
     buildMathLogicModule(options.nlcAdapter || null),
-    buildLanguageTranslationModule(),
+    naderMod,
     buildPhilosophyAnalysisModule(),
     buildKnowledgeRagModule(knowledgeIndex),
     buildPhysicsModule(),
@@ -889,5 +835,6 @@ export function registerCoreModules(registry, extraCorpusDocs = [], options = {}
   return {
     moduleIds: defs.map((d) => d.manifest.id),
     knowledgeIndex,
+    naderStore: naderMod.store,
   };
 }

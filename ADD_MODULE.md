@@ -67,3 +67,9 @@ export async function handler(input, context, capabilities) {
 - در `void.html` فایل `.js/.mjs` ماژول را در بخش **Install Local JS Module (Offline)** انتخاب کنید تا بدون شبکه روی رجیستری و Web Worker نصب شود.
 - همچنین می‌توانید فایل‌های دانش محلی (`.json`, `.jsonl`, `.csv`, `.md`, `.txt`) را در بخش **Ingest Local Corpus (RAG)** بارگذاری کنید (با فیلتر خودکار ضدنشت `val`/`test`/`ood`).
 - برای اتصال مدل ۵۰M آموزش‌دیده در `nlc.html` به فضای کاری، دکمهٔ **اتصال NLC** در هدر `void.html` را بزنید.
+
+## ۳. دسترسی به قشر Embedding و دیکشنری نادر
+- هر ماژول از طریق `context.embeddingCortex` به متدهای `embed(text)`, `embedBatch(texts)`, `search(query, opts)`, `health()`, و `measureShift(query)` دسترسی آفلاین دارد.
+- فیلد `sideEffects` در `manifest` می‌تواند `boolean` (`false`/`true`) یا آرایهٔ رشته‌ای باشد (`[]` یعنی بدون اثر جانبی).
+- ماژول `language.translation` اکنون از طریق `ycca-mod-nader-lexicon.js` با نسخهٔ `1.2.0` و ذخیره‌ساز `obsidian-ice-rare` اجرا می‌شود و دارای صفحهٔ مستقل `Nader.html` بدون هیچ درخواست شبکه‌ای است.
+
