@@ -16,7 +16,14 @@
 
 import { LocalKnowledgeIndex, parseLocalCorpusText } from './ycca-cog-rag.js';
 import { solve as dpllSolve } from './ycca-logic.js';
+import { buildChemistryModule } from './ycca-mod-chemistry.js';
+import { buildLiteratureModule } from './ycca-mod-literature.js';
+import { buildLogicModule } from './ycca-mod-logic.js';
+import { buildMathModule } from './ycca-mod-math.js';
 import { buildNaderLexiconModule } from './ycca-mod-nader-lexicon.js';
+import { buildPhilosophyModule } from './ycca-mod-philosophy.js';
+import { buildPhysicsModule } from './ycca-mod-physics.js';
+import { buildVerifyModule } from './ycca-mod-verify.js';
 
 const STANDARD_OUTPUT_SCHEMA = {
   type: 'object',
@@ -490,104 +497,7 @@ function buildKnowledgeRagModule(knowledgeIndex) {
   return { manifest, handler };
 }
 
-function buildPhysicsModule() {
-  const manifest = {
-    id: 'science.physics',
-    version: '1.0.0',
-    domain: ['physics', 'science', 'mechanics', 'units'],
-    capabilities: ['math.compute_expression', 'math.verify_arithmetic_claim'],
-    description: 'Deterministic classical mechanics, kinetic energy, Newton second law (F=ma), and SI unit conversions.',
-    input_schema: STANDARD_INPUT_SCHEMA,
-    output_schema: STANDARD_OUTPUT_SCHEMA,
-    deterministic: true,
-    sideEffects: false,
-    permissions: ['compute'],
-    fallback: ['knowledge.rag'],
-    enabled: true,
-    tests: ['m=5 a=3 force', '108 km/h to m/s'],
-    examples: ['محاسبه نیرو برای m=5 و a=3', 'تبدیل 108 km/h به m/s'],
-  };
-
-  const handler = async (input) => {
-    const q = normalizeForMatch(input.query);
-    const claims = [];
-    const evidence = [];
-
-    const kmhMatch = q.match(/(-?\d+(?:\.\d+)?)\s*(?:km\/h|kmh|کیلومتر\s*بر\s*ساعت)/iu);
-    if (kmhMatch) {
-      const kmh = Number(kmhMatch[1]);
-      const ms = Number((kmh / 3.6).toFixed(4));
-      const evId = 'science.physics:ev:unit-speed';
-      evidence.push({ id: evId, source: 'si-unit-conversion#speed', detail: `${kmh} km/h ÷ 3.6 = ${ms} m/s`, strength: 1.0 });
-      claims.push({
-        id: 'science.physics:cl:unit-speed',
-        module: 'science.physics',
-        text: `تبدیل واحد سرعت: ${kmh} km/h برابر است با ${ms} m/s`,
-        textEn: `Speed conversion: ${kmh} km/h = ${ms} m/s`,
-        confidence: 1.0,
-        evidence: [evId],
-      });
-    }
-
-    const mMatch = q.match(/(?:m|mass|جرم)\s*[=:]?\s*(\d+(?:\.\d+)?)/i);
-    const aMatch = q.match(/(?:a|accel|شتاب)\s*[=:]?\s*(\d+(?:\.\d+)?)/i);
-    if (mMatch && aMatch) {
-      const m = Number(mMatch[1]);
-      const a = Number(aMatch[1]);
-      const F = Number((m * a).toFixed(6));
-      const evId = 'science.physics:ev:newton2';
-      evidence.push({ id: evId, source: 'newton-second-law#F=ma', detail: `F = m*a = ${m} * ${a} = ${F} N`, strength: 1.0 });
-      claims.push({
-        id: 'science.physics:cl:newton2',
-        module: 'science.physics',
-        text: `بر پایهٔ قانون دوم نیوتن (F=m×a): نیرو برابر است با ${F} نیوتن`,
-        textEn: `By Newton's second law (F=m*a): Force = ${F} N`,
-        confidence: 1.0,
-        evidence: [evId],
-      });
-    }
-
-    const vMatch = q.match(/(?:v|velocity|speed|سرعت)\s*[=:]?\s*(\d+(?:\.\d+)?)/i);
-    if (mMatch && vMatch && /(انرژی|جنبشی|kinetic|energy)/iu.test(q)) {
-      const m = Number(mMatch[1]);
-      const v = Number(vMatch[1]);
-      const ke = Number((0.5 * m * v * v).toFixed(6));
-      const evId = 'science.physics:ev:kinetic';
-      evidence.push({ id: evId, source: 'classical-mechanics#KE=0.5mv2', detail: `KE = 0.5 * ${m} * ${v}^2 = ${ke} J`, strength: 1.0 });
-      claims.push({
-        id: 'science.physics:cl:kinetic',
-        module: 'science.physics',
-        text: `انرژی جنبشی (KE=0.5×m×v²) برابر است با ${ke} ژول`,
-        textEn: `Kinetic energy (KE=0.5*m*v^2) = ${ke} J`,
-        confidence: 1.0,
-        evidence: [evId],
-      });
-    }
-
-    if (claims.length === 0 && /(فیزیک|نیوتن|نیرو|انرژی جنبشی|شتاب|physics|newton|kinetic|momentum)/iu.test(q)) {
-      const evId = 'science.physics:ev:law-ref';
-      evidence.push({
-        id: evId,
-        source: 'classical-mechanics-axioms',
-        detail: 'F = m*a (N), KE = 0.5*m*v^2 (J), p = m*v (kg·m/s)',
-        strength: 0.9,
-      });
-      claims.push({
-        id: 'science.physics:cl:law-ref',
-        module: 'science.physics',
-        text: 'در مکانیک کلاسیک، قانون دوم نیوتن F=m×a، انرژی جنبشی KE=0.5×m×v² و تکانه p=m×v روابط قطعی و آزمون‌پذیر سامانه هستند.',
-        textEn: 'In classical mechanics, Newton second law F=m*a, kinetic energy KE=0.5*m*v^2, and momentum p=m*v hold deterministically.',
-        confidence: 0.9,
-        evidence: [evId],
-      });
-    }
-
-    const conf = claims.length ? Math.max(...claims.map((c) => c.confidence)) : 0;
-    return { claims, evidence, conflicts: [], confidence: conf, meta: { module: 'science.physics', deterministic: true } };
-  };
-
-  return { manifest, handler };
-}
+// Physics module moved to standalone ./ycca-mod-physics.js (buildPhysicsModule)
 
 function buildAstronomyModule() {
   const manifest = {
@@ -804,8 +714,28 @@ export async function loadLocalCorpusExtensions() {
 }
 
 /**
- * Register all 7 specialized domain modules in the supplied ModuleRegistry
- * and return knowledgeIndex + registered module IDs.
+ * Adapter helper allowing modules returning either `{ manifest, handler }`
+ * or `{ manifest, handlers }` (or both) to register cleanly in ModuleRegistry.
+ */
+export function registerBuiltModule(registry, built) {
+  if (!built?.manifest) throw new Error('Built module is missing manifest');
+  if (typeof built.handler === 'function') {
+    if (built.handlers) {
+      const fn = built.handler;
+      fn.handlers = built.handlers;
+      return registry.register(built.manifest, fn);
+    }
+    return registry.register(built.manifest, built.handler);
+  }
+  if (built.handlers && typeof built.handlers === 'object') {
+    return registry.register(built.manifest, { handlers: built.handlers });
+  }
+  throw new Error(`Module "${built.manifest.id}" provides neither handler nor handlers`);
+}
+
+/**
+ * Register all specialized domain modules (legacy + EmbeddingCortex + deterministic domain engines)
+ * in the supplied ModuleRegistry and return knowledgeIndex + registered module IDs.
  */
 export function registerCoreModules(registry, extraCorpusDocs = [], options = {}) {
   const knowledgeIndex =
@@ -822,15 +752,21 @@ export function registerCoreModules(registry, extraCorpusDocs = [], options = {}
   const naderMod = buildNaderLexiconModule();
   const defs = [
     buildMathLogicModule(options.nlcAdapter || null),
+    buildMathModule(),
     naderMod,
     buildPhilosophyAnalysisModule(),
+    buildPhilosophyModule(),
     buildKnowledgeRagModule(knowledgeIndex),
     buildPhysicsModule(),
+    buildChemistryModule(),
+    buildLogicModule(),
+    buildLiteratureModule(),
     buildAstronomyModule(),
     buildEngineeringCodingModule(),
+    buildVerifyModule(),
   ];
-  for (const { manifest, handler } of defs) {
-    registry.register(manifest, handler);
+  for (const modDef of defs) {
+    registerBuiltModule(registry, modDef);
   }
   return {
     moduleIds: defs.map((d) => d.manifest.id),

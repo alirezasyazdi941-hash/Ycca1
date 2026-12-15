@@ -84,34 +84,77 @@ export function normalizeModuleOutput(moduleId, raw) {
     throw new Error(`Module "${moduleId}" returned non-object output.`);
   }
   const evidence = Array.isArray(raw.evidence)
-    ? raw.evidence.map((ev, idx) => ({
-        id: String(ev?.id || `${moduleId}:ev:${idx + 1}`),
-        source: String(ev?.source || moduleId),
-        detail: String(ev?.detail || ''),
-        strength: clamp01(typeof ev?.strength === 'number' ? ev.strength : 0.5),
-      }))
+    ? raw.evidence.map((ev, idx) => {
+        const ref = String(ev?.ref || ev?.id || `${moduleId}:ev:${idx + 1}`);
+        const score = clamp01(
+          typeof ev?.score === 'number'
+            ? ev.score
+            : typeof ev?.strength === 'number'
+              ? ev.strength
+              : 0.5
+        );
+        const quote = String(ev?.quote || ev?.detail || '');
+        return {
+          id: String(ev?.id || ref),
+          ref,
+          source: String(ev?.source || moduleId),
+          quote,
+          detail: String(ev?.detail || quote),
+          score,
+          strength: score,
+        };
+      })
     : [];
 
-  const claims = Array.isArray(raw.claims)
-    ? raw.claims.map((cl, idx) => ({
-        id: String(cl?.id || `${moduleId}:cl:${idx + 1}`),
-        module: String(cl?.module || moduleId),
-        text: String(cl?.text || ''),
-        ...(cl?.textEn ? { textEn: String(cl.textEn) } : {}),
-        confidence: clamp01(typeof cl?.confidence === 'number' ? cl.confidence : 0.5),
-        evidence: Array.isArray(cl?.evidence) ? cl.evidence.map(String) : evidence.map((e) => e.id),
-      }))
-    : [];
+  const validRefs = new Set(evidence.flatMap((e) => [e.id, e.ref]).filter(Boolean));
+  const conflicts = Array.isArray(raw.conflicts) ? [...raw.conflicts] : [];
+  const rawClaims = Array.isArray(raw.claims) ? raw.claims : [];
+  const claims = [];
 
-  const conflicts = Array.isArray(raw.conflicts) ? raw.conflicts : [];
-  const confidence = clamp01(typeof raw.confidence === 'number' ? raw.confidence : 0);
+  rawClaims.forEach((cl, idx) => {
+    const evList = Array.isArray(cl?.evidence)
+      ? cl.evidence.map(String)
+      : evidence.map((e) => e.ref || e.id);
+    const hasEvidence =
+      evList.length > 0 &&
+      (validRefs.size === 0 ? evidence.length > 0 : evList.some((r) => validRefs.has(r) || evidence.length > 0));
+    if (!hasEvidence) {
+      conflicts.push({
+        id: `cf:${moduleId}:ungrounded:${idx + 1}`,
+        type: 'ungrounded_claim_rejected',
+        between: [String(cl?.id || `${moduleId}:cl:${idx + 1}`), 'missing_evidence'],
+        confidence: 1.0,
+      });
+      return;
+    }
+    const item = {
+      id: String(cl?.id || `${moduleId}:cl:${idx + 1}`),
+      module: String(cl?.module || moduleId),
+      text: String(cl?.text || ''),
+      ...(cl?.textEn ? { textEn: String(cl.textEn) } : {}),
+      ...(cl?.capability ? { capability: String(cl.capability) } : {}),
+      ...(cl?.value !== undefined ? { value: cl.value } : {}),
+      confidence: clamp01(typeof cl?.confidence === 'number' ? cl.confidence : 0.5),
+      evidence: evList,
+    };
+    claims.push(item);
+  });
+
+  const meta = raw.meta && typeof raw.meta === 'object' ? { ...raw.meta } : {};
+  if (rawClaims.length > 0 && claims.length === 0) {
+    meta.verifier = 'reject';
+  }
+  const confidence =
+    claims.length === 0 && meta.verifier === 'reject'
+      ? 0
+      : clamp01(typeof raw.confidence === 'number' ? raw.confidence : 0);
 
   return {
     claims,
     evidence,
     conflicts,
     confidence,
-    meta: raw.meta && typeof raw.meta === 'object' ? { ...raw.meta } : {},
+    meta,
   };
 }
 
@@ -129,7 +172,11 @@ export function validateBySchema(value, schema, label = 'value') {
 
   if (schema.type) {
     const actualType = Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value;
-    if (schema.type === 'integer') {
+    if (Array.isArray(schema.type)) {
+      if (!schema.type.includes(actualType)) {
+        errors.push(`${label} expected one of [${schema.type.join(', ')}], got ${actualType}`);
+      }
+    } else if (schema.type === 'integer') {
       if (typeof value !== 'number' || !Number.isInteger(value)) {
         errors.push(`${label} expected integer, got ${actualType}`);
       }
@@ -184,14 +231,36 @@ export class ModuleRegistry {
     return this._capabilities;
   }
 
-  register(manifest, handler) {
+  register(manifest, handlerOrMap) {
     validateManifest(manifest);
-    if (typeof handler !== 'function') {
-      throw new Error(`Module "${manifest.id}" handler must be a function.`);
+    let handlerFn = null;
+    let handlersMap = null;
+    if (typeof handlerOrMap === 'function') {
+      handlerFn = handlerOrMap;
+      if (handlerOrMap.handlers && typeof handlerOrMap.handlers === 'object') {
+        handlersMap = handlerOrMap.handlers;
+      }
+    } else if (handlerOrMap && typeof handlerOrMap === 'object') {
+      handlersMap = handlerOrMap.handlers || handlerOrMap;
+      const fallbackHandler = typeof handlerOrMap.handler === 'function' ? handlerOrMap.handler : null;
+      handlerFn = async (input, context, capabilities) => {
+        const cap = context?.capability || input?.capability;
+        if (cap && typeof handlersMap[cap] === 'function') {
+          return handlersMap[cap](input, context, capabilities);
+        }
+        if (fallbackHandler) return fallbackHandler(input, context, capabilities);
+        const firstCap = manifest.capabilities.find((c) => typeof handlersMap[c] === 'function');
+        if (firstCap) return handlersMap[firstCap](input, context, capabilities);
+        throw new Error(`Module "${manifest.id}" has no matching handler for capability "${cap || 'default'}"`);
+      };
+    } else {
+      throw new Error(`Module "${manifest.id}" handler must be a function or capability map.`);
     }
+
     const entry = {
       manifest: structuredClone(manifest),
-      handler,
+      handler: handlerFn,
+      handlers: handlersMap,
       registeredAt: new Date().toISOString(),
     };
     this._modules.set(manifest.id, entry);

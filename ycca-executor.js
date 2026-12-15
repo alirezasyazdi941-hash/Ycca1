@@ -66,6 +66,7 @@ export class PlanExecutor {
               timeoutMs: Math.min(Number(options.stepTimeoutMs ?? 2000), remaining),
               allowSideEffects: Boolean(allowSideEffects || step.sideEffectApproval),
               workspace,
+              registry: this.registry,
               capability: step.capability,
               nlcAdapter: options.nlcAdapter || null,
               embeddingCortex: options.embeddingCortex || null,
@@ -74,6 +75,10 @@ export class PlanExecutor {
           }
 
           const claimsProduced = result.output?.claims?.length || 0;
+          const conflictsProduced = result.output?.conflicts?.length || 0;
+          const stepVerifier = result.output?.meta?.verifier || null;
+          const stepTraceSteps = Array.isArray(result.output?.meta?.steps) ? result.output.meta.steps : [];
+
           workspace.addTrace({
             stepId: step.stepId,
             moduleId: step.moduleId,
@@ -85,11 +90,14 @@ export class PlanExecutor {
             ms: result.ms,
             error: result.error || result.primaryError || null,
             claimsProduced,
+            conflictsProduced,
+            verifier: stepVerifier,
+            stepsCount: stepTraceSteps.length,
             effective: claimsProduced > 0,
             meta: result.output?.meta || {},
           });
 
-          if (result.ok && claimsProduced > 0) {
+          if (result.ok && (claimsProduced > 0 || conflictsProduced > 0 || stepVerifier === 'reject')) {
             workspace.addModuleResult(step.moduleId, result.output);
           }
 
@@ -175,6 +183,20 @@ export class MetacognitiveSupervisor {
     if (conflicts.length > 0) calibratedConfidence = Math.min(calibratedConfidence, 0.45);
     if (evidenceCoverage < 0.5 && claims.length > 0) calibratedConfidence *= 0.7;
 
+    const verifierCounts = { accept: 0, partial: 0, reject: 0 };
+    let totalVerifierSteps = 0;
+    for (const tr of workspace.toolTraces) {
+      const v = tr.verifier || tr.meta?.verifier;
+      if (v === 'accept' || v === 'partial' || v === 'reject') verifierCounts[v] += 1;
+      const sc = tr.stepsCount ?? (Array.isArray(tr.meta?.steps) ? tr.meta.steps.length : 0);
+      totalVerifierSteps += sc;
+    }
+
+    const totalExplicitVerifiers = verifierCounts.accept + verifierCounts.partial + verifierCounts.reject;
+    if (verifierCounts.reject > 0) {
+      warnings.push(`Deterministic verifier rejected ${verifierCounts.reject} step(s).`);
+    }
+
     let verdict = 'accept';
     const effectiveModules = Array.from(new Set(claims.map((c) => c.module)));
 
@@ -184,6 +206,9 @@ export class MetacognitiveSupervisor {
     } else if (strategy === 'abstention') {
       verdict = 'abstain';
       reasons.push(...(plan.reasons || ['Router flagged high risk or invalid input for abstention.']));
+    } else if (verifierCounts.reject > 0 && claims.length === 0) {
+      verdict = 'abstain';
+      reasons.push('Deterministic module verifier rejected input (no valid claims).');
     } else if (conflicts.length > 0) {
       verdict = 'independent_verification';
     } else if (claims.length === 0 || evidence.length === 0) {
@@ -197,15 +222,24 @@ export class MetacognitiveSupervisor {
     } else if (calibratedConfidence < (options.minAcceptConfidence ?? 0.35)) {
       verdict = 'abstain';
       reasons.push(`Calibrated confidence (${calibratedConfidence.toFixed(2)}) below safe threshold.`);
-    } else if (evidenceCoverage < 0.5 || (epistemicScore > 0.75 && claims.length < 2)) {
+    } else if (evidenceCoverage < 0.5 || (epistemicScore > 0.75 && claims.length < 2) || (verifierCounts.partial > 0 && verifierCounts.accept === 0)) {
       verdict = 'independent_verification';
-      reasons.push('Partial evidence coverage or elevated epistemic uncertainty.');
+      reasons.push('Partial evidence coverage, partial verifier status, or elevated epistemic uncertainty.');
     } else {
       verdict = 'accept';
       reasons.push(
         `Verified ${claims.length} claim(s) backed by ${evidence.length} evidence item(s) across ${effectiveModules.length} effective module(s).`
       );
     }
+
+    const apcaFeedback = {
+      verifierCounts,
+      totalSteps: totalVerifierSteps,
+      verificationStrength:
+        totalExplicitVerifiers > 0
+          ? Number(((verifierCounts.accept + 0.5 * verifierCounts.partial) / totalExplicitVerifiers).toFixed(3))
+          : Number(evidenceCoverage.toFixed(3)),
+    };
 
     return {
       verdict,
@@ -215,6 +249,9 @@ export class MetacognitiveSupervisor {
       conflictCount: conflicts.length,
       effectiveModules,
       ragStats: ragTrace?.meta || null,
+      verifierSignals: verifierCounts,
+      totalSteps: totalVerifierSteps,
+      apcaFeedback,
       reasons,
       warnings,
       auditTrail: {
@@ -223,6 +260,8 @@ export class MetacognitiveSupervisor {
         budgetExhausted,
         sideEffectBlocked,
         oodDetected: Boolean(plan?.meta?.ood),
+        verifierSignals: verifierCounts,
+        totalVerifierSteps,
       },
     };
   }

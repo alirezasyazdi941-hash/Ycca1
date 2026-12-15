@@ -1,5 +1,5 @@
 /* Yazdi-YCCA-APCA-Lab Offline Service Worker (6db00be0a9bf) */
-const CACHE_NAME = "yazdi-hybrid-flat-v9";
+const CACHE_NAME = "yazdi-hybrid-flat-v10";
 const PRECACHE_URLS = [
   "./",
   "./CHANGELOG.md",
@@ -63,6 +63,13 @@ const PRECACHE_URLS = [
   "./void-ui.js",
   "./Nader.html",
   "./ycca-mod-nader-lexicon.js",
+  "./ycca-mod-math.js",
+  "./ycca-mod-chemistry.js",
+  "./ycca-mod-physics.js",
+  "./ycca-mod-logic.js",
+  "./ycca-mod-literature.js",
+  "./ycca-mod-philosophy.js",
+  "./ycca-mod-verify.js",
   "./ycca-embed-fallback.js",
   "./ycca-embed-whiten.js",
   "./ycca-embed-meta.js",

@@ -456,6 +456,185 @@ export async function runCognitiveArchitectureTests(onProgress = null) {
     assert(elapsedMs < 3500, `embedBatch(298) exceeded 3500ms budget (${elapsedMs}ms)`);
   });
 
+  const toolSummary = await runToolTests(onProgress);
+  results.push(...toolSummary.results);
+
+  const passedCount = results.filter((r) => r.passed).length;
+  return {
+    total: results.length,
+    passed: passedCount,
+    failed: results.length - passedCount,
+    allPassed: passedCount === results.length,
+    results,
+  };
+}
+
+/**
+ * Deterministic Domain Tools Acceptance Suite (`T1`–`T10`):
+ * Direct capability checks (`{ manifest, handlers }`) + APCARouter / PlanExecutor /
+ * CognitiveWorkspace / MetacognitiveSupervisor end-to-end wiring.
+ */
+export async function runToolTests(onProgress = null) {
+  const results = [];
+
+  async function test(name, fn) {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    try {
+      await fn();
+      const ms = Number(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0).toFixed(1));
+      results.push({ name, passed: true, ms });
+      if (onProgress) onProgress({ name, passed: true, ms });
+    } catch (err) {
+      const ms = Number(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0).toFixed(1));
+      results.push({ name, passed: false, ms, error: String(err?.stack || err) });
+      if (onProgress) onProgress({ name, passed: false, ms, error: String(err?.message || err) });
+    }
+  }
+
+  function assert(cond, msg) {
+    if (!cond) throw new Error(msg || 'Assertion failed');
+  }
+
+  const orchestrator = new CognitiveOrchestrator();
+  await orchestrator.init({ hydrateCorpora: false, hydrateMemoryStats: false, autoProbeNlc: false });
+
+  await test('T1. math.ast_eval: "0.5*2*(3+4)^2" = 49 & "1/0" => reject', async () => {
+    const ok = await orchestrator.registry.invoke('math.engine', { query: '0.5*2*(3+4)^2' }, { capability: 'math.ast_eval' });
+    assert(ok.ok && ok.output.meta.verifier === 'accept', `Expected accept, got ${ok.output?.meta?.verifier}`);
+    assert(ok.output.claims[0]?.value === 49, `Expected 49, got ${ok.output.claims[0]?.value}`);
+    assert(ok.output.evidence[0]?.ref?.startsWith('ev:math:ast_eval:'), 'Missing ev:math:ast_eval:* ref');
+    assert(Array.isArray(ok.output.meta.steps) && ok.output.meta.steps.length >= 2, 'Missing meta.steps');
+
+    const div0 = await orchestrator.registry.invoke('math.engine', { query: '1/0' }, { capability: 'math.ast_eval' });
+    assert(div0.ok && div0.output.meta.verifier === 'reject', 'Division by zero did not return reject');
+    assert(div0.output.claims.length === 0 && div0.output.conflicts.length >= 1, 'Reject output must have empty claims and populated conflicts');
+    assert(div0.output.confidence === 0, 'Reject output must have confidence=0');
+  });
+
+  await test('T2. math.solve_linear & math.solve_quadratic: 2x+3=7 => x=2, x²-3x+2 => roots [2,1]', async () => {
+    const lin = await orchestrator.registry.invoke('math.engine', { query: '2x+3=7' }, { capability: 'math.solve_linear' });
+    assert(lin.output.meta.verifier === 'accept' && lin.output.claims[0]?.value?.root === 2, 'Linear solver failed on 2x+3=7');
+
+    const quad = await orchestrator.registry.invoke('math.engine', { query: 'x²-3x+2' }, { capability: 'math.solve_quadratic' });
+    const roots = quad.output.claims[0]?.value?.roots || [];
+    assert(quad.output.meta.verifier === 'accept', 'Quadratic verifier not accept');
+    assert(roots.includes(2) && roots.includes(1), `Expected roots [2,1], got ${JSON.stringify(roots)}`);
+  });
+
+  await test('T3. chem.molar_mass & periodic_lookup: H2O ≈ 18.015, Fe lookup', async () => {
+    const h2o = await orchestrator.registry.invoke('science.chemistry', { query: 'H2O' }, { capability: 'chem.molar_mass' });
+    assert(h2o.output.meta.verifier === 'accept', 'H2O molar mass verifier failed');
+    assert(Math.abs(h2o.output.claims[0]?.value - 18.015) < 0.01, `Expected H2O ≈ 18.015, got ${h2o.output.claims[0]?.value}`);
+    assert(h2o.output.evidence[0]?.ref?.startsWith('ev:chem:molar_mass:'), 'Missing ev:chem:molar_mass:* ref');
+
+    const fe = await orchestrator.registry.invoke('science.chemistry', { query: 'Fe' }, { capability: 'chem.periodic_lookup' });
+    assert(fe.output.meta.verifier === 'accept' && fe.output.claims[0]?.value?.number === 26, 'Periodic lookup failed for Fe');
+  });
+
+  await test('T4. chem.balance_equation: H2+O2->H2O => [2,1,2] & C3H8+O2->CO2+H2O => [1,5,3,4]', async () => {
+    const b1 = await orchestrator.registry.invoke('science.chemistry', { query: 'H2+O2→H2O' }, { capability: 'chem.balance_equation' });
+    assert(b1.output.meta.verifier === 'accept', 'H2+O2->H2O verifier failed');
+    assert(JSON.stringify(b1.output.claims[0]?.value?.coefficients) === JSON.stringify([2, 1, 2]), `Unexpected H2O coeffs: ${JSON.stringify(b1.output.claims[0]?.value?.coefficients)}`);
+
+    const b2 = await orchestrator.registry.invoke('science.chemistry', { query: 'C3H8+O2→CO2+H2O' }, { capability: 'chem.balance_equation' });
+    assert(b2.output.meta.verifier === 'accept', 'Propane combustion verifier failed');
+    assert(JSON.stringify(b2.output.claims[0]?.value?.coefficients) === JSON.stringify([1, 5, 3, 4]), `Unexpected propane coeffs: ${JSON.stringify(b2.output.claims[0]?.value?.coefficients)}`);
+  });
+
+  await test('T5. phys.dim_check, constant_lookup & unit_convert: N ≡ kg*m/s^2 true, J ≢ kg*m/s^2 false', async () => {
+    const eq = await orchestrator.registry.invoke('science.physics', { lhs: 'N', rhs: 'kg*m/s^2', query: 'N ≡ kg*m/s^2' }, { capability: 'phys.dim_check' });
+    assert(eq.output.meta.verifier === 'accept' && eq.output.claims[0]?.value?.compatible === true, 'N vs kg*m/s^2 should be compatible');
+
+    const neq = await orchestrator.registry.invoke('science.physics', { lhs: 'J', rhs: 'kg*m/s^2', query: 'J vs kg*m/s^2' }, { capability: 'phys.dim_check' });
+    assert(neq.output.meta.verifier === 'accept' && neq.output.claims[0]?.value?.compatible === false, 'J vs kg*m/s^2 should NOT be compatible');
+
+    const conv = await orchestrator.registry.invoke('science.physics', { value: 5, from: 'km', to: 'm', query: '5 km to m' }, { capability: 'phys.unit_convert' });
+    assert(conv.output.claims[0]?.value === 5000, 'phys.unit_convert 5 km -> 5000 m failed');
+
+    const codata = await orchestrator.registry.invoke('science.physics', { query: 'ثابت پلانک' }, { capability: 'phys.constant_lookup' });
+    assert(codata.output.meta.verifier === 'accept' && codata.output.claims[0]?.value?.id === 'h', 'CODATA Planck constant lookup failed');
+  });
+
+  await test('T6. logic.truth_table & logic.natural_deduce: p ∨ ¬p => tautology; p->q,p ⊢ q valid; p->q,q ⊢ p invalid', async () => {
+    const tt = await orchestrator.registry.invoke('logic.engine', { query: 'p ∨ ¬p' }, { capability: 'logic.truth_table' });
+    assert(tt.output.meta.verifier === 'accept' && tt.output.claims[0]?.value?.classification === 'tautology', 'p ∨ ¬p must be tautology');
+
+    const mp = await orchestrator.registry.invoke('logic.engine', { query: 'p->q, p ⊢ q' }, { capability: 'logic.natural_deduce' });
+    assert(mp.output.meta.verifier === 'accept' && mp.output.claims[0]?.value?.valid === true, 'Modus Ponens failed');
+
+    const affirmCons = await orchestrator.registry.invoke('logic.engine', { query: 'p->q, q ⊢ p' }, { capability: 'logic.natural_deduce' });
+    assert(affirmCons.output.meta.verifier === 'accept' && affirmCons.output.claims[0]?.value?.valid === false, 'Affirming consequent must be invalid');
+  });
+
+  await test('T7. lit.aruz_analyze, rhyme_detect & rhetoric_detect: Hafez verse meter + literary devices', async () => {
+    const aruz = await orchestrator.registry.invoke(
+      'literature.persian',
+      { query: 'الا یا ایها الساقی ادر کاسا و ناولها' },
+      { capability: 'lit.aruz_analyze' }
+    );
+    assert(aruz.ok && aruz.output.claims[0]?.value?.meters?.length >= 1, 'Hafez verse did not yield probable meter');
+    assert(aruz.output.evidence[0]?.ref?.startsWith('ev:lit:aruz_analyze:'), 'Missing ev:lit:aruz_analyze:* ref');
+
+    const rhyme = await orchestrator.registry.invoke(
+      'literature.persian',
+      { query: 'اگر آن ترک شیرازی به دست آرد دل ما را / به خال هندویش بخشم سمرقند و بخارا را' },
+      { capability: 'lit.rhyme_detect' }
+    );
+    assert(rhyme.output.claims[0]?.value?.hasRhyme === true && rhyme.output.claims[0]?.value?.radif === 'را', 'Rhyme/radif detection failed');
+
+    const rhet = await orchestrator.registry.invoke(
+      'literature.persian',
+      { query: 'چهره اش مثل خورشید است و میان شب و روز تفاوت بسیار' },
+      { capability: 'lit.rhetoric_detect' }
+    );
+    assert((rhet.output.claims[0]?.value?.devices?.length || 0) >= 2, 'Rhetoric detection failed for simile + antithesis');
+  });
+
+  await test('T8. phil.fallacy_detect & arg_structure: ad_hominem detection & premise/conclusion extraction', async () => {
+    const fal = await orchestrator.registry.invoke(
+      'philosophy.argument',
+      { query: 'تو خودت بی‌سوادی پس حرفت درباره علم غلط است.' },
+      { capability: 'phil.fallacy_detect' }
+    );
+    assert(fal.output.meta.verifier === 'accept', 'Fallacy verifier failed');
+    assert(fal.output.claims[0]?.value?.primary === 'ad_hominem', `Expected ad_hominem, got ${fal.output.claims[0]?.value?.primary}`);
+
+    const arg = await orchestrator.registry.invoke(
+      'philosophy.argument',
+      { query: 'چون همه انسان‌ها فانی هستند. پس سقراط فانی است.' },
+      { capability: 'phil.arg_structure' }
+    );
+    assert(arg.output.claims[0]?.value?.premises?.length >= 1 && Boolean(arg.output.claims[0]?.value?.conclusion), 'Arg structure failed');
+  });
+
+  await test('T9. verify.response & MetacognitiveSupervisor verifier/steps wiring', async () => {
+    const okV = await orchestrator.registry.invoke(
+      'verification.verifier',
+      { query: '2x+3=7', domain: 'algebra', response: 'x = 2', targetCapability: 'math.solve_linear' },
+      { capability: 'verify.response', registry: orchestrator.registry }
+    );
+    assert(okV.output.meta.verifier === 'accept' && okV.output.claims[0]?.value?.verified === true, 'verify.response accept failed');
+
+    const badV = await orchestrator.registry.invoke(
+      'verification.verifier',
+      { query: '0.5*2*(3+4)^2', domain: 'algebra', response: '999', targetCapability: 'math.ast_eval' },
+      { capability: 'verify.response', registry: orchestrator.registry }
+    );
+    assert(badV.output.meta.verifier === 'reject' && badV.output.claims.length === 0 && badV.output.conflicts.length >= 1, 'verify.response mismatch reject failed');
+  });
+
+  await test('T10. End-to-End APCARouter + PlanExecutor + Workspace + Metacognition on new domains', async () => {
+    const chemRun = await orchestrator.run('C3H8 + O2 -> CO2 + H2O', { useWorker: false });
+    assert(chemRun.plan.domains.includes('chemistry'), 'APCARouter missed chemistry domain');
+    assert(chemRun.supervisor.verdict === 'accept', `Expected accept for chemistry balance, got ${chemRun.supervisor.verdict}`);
+    assert(chemRun.supervisor.verifierSignals.accept >= 1 && chemRun.supervisor.totalSteps >= 1, 'Metacognition missing verifierSignals/totalSteps');
+    assert(chemRun.workspace.verifierSignals.length >= 1, 'Workspace missing verifierSignals');
+
+    const rejRun = await orchestrator.run('1/0', { useWorker: false });
+    assert(rejRun.supervisor.verdict === 'abstain' || rejRun.supervisor.verdict === 'independent_verification', `Unexpected verdict on 1/0: ${rejRun.supervisor.verdict}`);
+    assert(rejRun.workspace.conflicts.length >= 1, 'Workspace did not capture rejection conflict on 1/0');
+  });
+
   const passedCount = results.filter((r) => r.passed).length;
   return {
     total: results.length,
@@ -477,7 +656,7 @@ if (isDirectRun) {
     console.log(`[${tag}] ${step.name} (${step.ms} ms)`);
     if (!step.passed) console.error('  ', step.error);
   }).then((summary) => {
-    console.log(`\nCognitive & Embedding Suite: ${summary.passed}/${summary.total} passed`);
+    console.log(`\nCognitive, Embedding & Tool Suite: ${summary.passed}/${summary.total} passed`);
     if (!summary.allPassed) process.exit(1);
   });
 }

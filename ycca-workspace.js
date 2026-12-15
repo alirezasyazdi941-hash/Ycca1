@@ -20,6 +20,7 @@ export class CognitiveWorkspace {
     this.conflicts = [];
     this.dedupedClaims = [];
     this.toolTraces = [];
+    this.verifierSignals = [];
     this.budget = {
       maxSteps,
       stepsUsed: 0,
@@ -63,6 +64,15 @@ export class CognitiveWorkspace {
       for (const cf of normalizedOutput.conflicts) {
         this.conflicts.push({ ...cf, detectedAt: new Date().toISOString() });
       }
+    }
+    if (normalizedOutput.meta && (normalizedOutput.meta.verifier || Array.isArray(normalizedOutput.meta.steps))) {
+      this.verifierSignals.push({
+        moduleId,
+        capability: normalizedOutput.meta.capability || null,
+        verifier: normalizedOutput.meta.verifier || 'accept',
+        stepsCount: Array.isArray(normalizedOutput.meta.steps) ? normalizedOutput.meta.steps.length : 0,
+        steps: Array.isArray(normalizedOutput.meta.steps) ? normalizedOutput.meta.steps.slice(0, 12) : [],
+      });
     }
     this.updatedAt = new Date().toISOString();
   }
@@ -273,6 +283,7 @@ export class CognitiveWorkspace {
       conflicts: this.conflicts,
       dedupedClaims: this.dedupedClaims,
       toolTraces: this.toolTraces,
+      verifierSignals: this.verifierSignals,
       budget: { ...this.budget },
       status: this.status,
       createdAt: this.createdAt,

@@ -61,13 +61,19 @@ export function detectQueryDomains(query) {
   const domains = new Set();
 
   const isPhysicsAssign = /(?:m|جرم|v|سرعت|a|شتاب)\s*[=:]\s*\d+/i.test(q);
-  if (
+  const hasArithmeticExpr =
     /(\d\s*[+\-*/^=×÷]\s*\d|\d+\s*[a-zA-Z]\s*[+\-]|=\s*\d+.*[+\-]|×|÷)/.test(q) ||
-    (!isPhysicsAssign && /[a-zA-Z]\s*[+\-*/^]/.test(q)) ||
-    /\b(solve|equation|calculate|math|syllogism|logic|all|every|some|no|if\s+.+\s+then)\b/i.test(q) ||
-    /(معادله|جمع|ضرب|تقسیم|تفریق|منطق|قیاس|هر\s+\S+\s+یک|هیچ\s+\S+\s+یک|بعضی\s+\S+|اگر\s+.+\s+آنگاه|فانی|استدلال)/u.test(q)
-  ) {
+    (!isPhysicsAssign && /[a-zA-Z]\s*[+\-*/^]/.test(q));
+  const hasMathWords =
+    /\b(solve|equation|calculate|math)\b/i.test(q) ||
+    /(معادله|جمع|ضرب|تقسیم|تفریق)/u.test(q);
+  const hasSyllogismOrLogicWords =
+    /\b(syllogism|logic|all|every|some|no|if\s+.+\s+then)\b/i.test(q) ||
+    /(منطق|قیاس|هر\s+\S+\s+یک|هیچ\s+\S+\s+یک|بعضی\s+\S+|اگر\s+.+\s+آنگاه|فانی|استدلال)/u.test(q);
+  if (hasArithmeticExpr || hasMathWords) {
     domains.add('math');
+  }
+  if (hasSyllogismOrLogicWords) {
     domains.add('logic');
   }
 
@@ -88,12 +94,54 @@ export function detectQueryDomains(query) {
   }
 
   if (
-    /\b(physics|newton|kinetic|momentum|km\/h)\b/i.test(q) ||
+    /[a-zA-Z]\s*(?:\^2|²)/.test(query) ||
+    /(?:درجه\s*[۲2]|quadratic|ast_eval|solve_linear|solve_quadratic|\b(?:sqrt|sin|cos|tan|log|ln)\s*\()/iu.test(q)
+  ) {
+    domains.add('math');
+    domains.add('algebra');
+  }
+
+  if (
+    /(?:موازنه|جرم مولی|وزن مولکولی|جدول تناوبی|عدد اتمی|شیمی|molar\s*mass|balance\s*equation|periodic\s*(?:table|lookup)|chemistry|stoichiometry)/iu.test(q) ||
+    (/(?:->|→)/.test(query) && /[A-Z][a-z]?\d*\s*\+/.test(query)) ||
+    /\b(?:H2O|CO2|C3H8|Fe2O3|H2SO4|NaCl|NH3|CH4|HCl|Ca\(OH\)2)\b/.test(query)
+  ) {
+    domains.add('chemistry');
+    domains.add('chem');
+  }
+
+  if (
+    /\b(physics|newton|kinetic|momentum|km\/h|codata|dim_check)\b/i.test(q) ||
     /(?:m|جرم)\s*[=:]?\s*\d+.*(?:a|شتاب|v|سرعت)\s*[=:]?\s*\d+/i.test(q) ||
-    /(فیزیک|نیوتن|نیرو|شتاب|انرژی جنبشی|کیلومتر بر ساعت)/u.test(q)
+    /(فیزیک|نیوتن|نیرو|شتاب|انرژی جنبشی|کیلومتر بر ساعت|تطابق ابعاد|بررسی ابعاد|ثابت پلانک|ثابت گرانش|بولتزمن|آووگادرو|سرعت نور|≡|≢|kg\*m)/iu.test(q)
   ) {
     domains.add('physics');
     domains.add('mechanics');
+    domains.add('dimensions');
+  }
+
+  if (
+    /(?:جدول ارزش|truth[_\s]?table|توتولوژی|tautology|استنتاج طبیعی|natural[_\s]?deduce|⊢|\|-|[¬∨∧→↔⊤⊥])/iu.test(query)
+  ) {
+    domains.add('logic');
+    domains.add('propositional');
+  }
+
+  if (
+    /(?:عروض|وزن عروضی|وزن شعر|تقطیع|بحر\s+(?:هزج|رمل|مجتث|مضارع|متقارب)|قافیه|ردیف|حرف رَوی|تشبیه|استعاره|تضاد|طباق|آرایه|بلاغت|حافظ|aruz|rhyme|rhetoric)/iu.test(q)
+  ) {
+    domains.add('literature');
+    domains.add('persian_poetry');
+    domains.add('aruz');
+  }
+
+  if (
+    /(?:مغالطه|حمله شخصی|پهلوان‌پنبه|توسل به اکثریت|دوراهی کاذب|شیب لغزنده|دور منطقی|ساختار استدلال|مقدمه و نتیجه|fallacy|ad[_\s]?hominem|strawman|arg_structure)/iu.test(q) ||
+    (/(بی‌سواد|نادان|احمق|مغرض)/.test(q) && /(پس|بنابراین|غلط)/.test(q))
+  ) {
+    domains.add('philosophy');
+    domains.add('argumentation');
+    domains.add('fallacy');
   }
 
   if (
@@ -126,14 +174,14 @@ export function detectQueryDomains(query) {
 }
 
 /**
- * Tool RAG: امتیازدهی هم‌زمان ماژول‌ها و ۳۶ توانمندی مرکب با BM25 + EmbeddingCortex/NLC
+ * Tool RAG: امتیازدهی هم‌زمان ماژول‌ها و توانمندی‌ها با BM25 + EmbeddingCortex/NLC
  */
 export function retrieveTools(registry, query, domains = [], options = {}) {
-  const topK = Math.max(5, Math.min(15, Number(options.topK ?? 10)));
+  const topK = Math.max(5, Math.min(15, Number(options.topK ?? 12)));
   const modules = registry.list({ enabledOnly: true });
   if (modules.length === 0) return [];
 
-  const qTokens = tokenize(query);
+  const qTokens = tokenize(String(query || '').replace(/_/g, ' '));
   const domSet = new Set((domains || []).map((d) => String(d).toLowerCase()));
   const stats = registry.getStats();
   const ec = options.embeddingCortex || null;
@@ -145,7 +193,9 @@ export function retrieveTools(registry, query, domains = [], options = {}) {
       ...(m.domain || []),
       ...(m.capabilities || []),
       ...(m.examples || []),
-    ].join(' ');
+    ]
+      .join(' ')
+      .replace(/_/g, ' ');
     const toks = tokenize(text);
     const tf = new Map();
     for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
@@ -302,8 +352,8 @@ export function extractApca16Features(query, context = {}) {
   const evidence_strength = clamp01(
     Math.max(
       topRagCal,
-      domains.includes('math') || domains.includes('translation') ? 0.85 : 0,
-      domains.includes('philosophy') ? 0.72 : 0
+      domains.includes('math') || domains.includes('translation') || domains.includes('chemistry') || domains.includes('propositional') ? 0.85 : 0,
+      domains.includes('philosophy') || domains.includes('literature') ? 0.72 : 0
     )
   );
 
@@ -373,7 +423,17 @@ export function extractApca16Features(query, context = {}) {
   );
 
   // 13: verification_availability (NLC checkpoint + Graph PPR + Deterministic solvers)
-  const hasSolver = domains.length >= 2 || hasMathOp || hasLogicForm || domains.includes('physics') || domains.includes('astronomy') || domains.includes('coding') || domains.includes('translation');
+  const hasSolver =
+    domains.length >= 2 ||
+    hasMathOp ||
+    hasLogicForm ||
+    domains.includes('physics') ||
+    domains.includes('chemistry') ||
+    domains.includes('astronomy') ||
+    domains.includes('coding') ||
+    domains.includes('translation') ||
+    domains.includes('literature') ||
+    domains.includes('propositional');
   const hasNlc = Boolean(nlc);
   const hasGraph = Boolean(context.hasGraph);
   const verification_availability = clamp01(
@@ -561,11 +621,39 @@ export class APCARouter {
     };
 
     if (strategy !== 'abstention' && strategy !== 'clarification') {
-      if (domains.includes('math') || domains.includes('logic')) {
+      if (domains.includes('algebra') || (domains.includes('math') && /(?:1\s*\/\s*0|\b(?:sqrt|sin|cos|tan|log|ln)\(|[a-zA-Z]\s*(?:\^2|²)|درجه\s*[۲2]|ast_eval|solve_quadratic|solve_linear)/iu.test(q))) {
+        const mathCap = /[a-zA-Z]\s*(?:\^2|²)|درجه\s*[۲2]|solve_quadratic/iu.test(q)
+          ? 'math.solve_quadratic'
+          : q.includes('=')
+            ? 'math.solve_linear'
+            : 'math.ast_eval';
+        pushIfRegistered('math.engine', mathCap, 'g1');
+      } else if (domains.includes('math') || domains.includes('logic')) {
         pushIfRegistered('math.logic', 'math.solve_or_prove', 'g1');
       }
-      if (domains.includes('physics') || domains.includes('mechanics')) {
-        pushIfRegistered('science.physics', 'math.compute_expression', 'g1');
+      if (domains.includes('propositional')) {
+        const logicCap = /⊢|\|-/.test(q)
+          ? 'logic.natural_deduce'
+          : /(جدول ارزش|truth[_\s]?table|توتولوژی|tautology|[¬∨∧→↔⊤⊥]|->|<->)/iu.test(q)
+            ? 'logic.truth_table'
+            : 'logic.dpll';
+        pushIfRegistered('logic.engine', logicCap, 'g1');
+      }
+      if (domains.includes('chemistry') || domains.includes('chem')) {
+        const chemCap = /(?:->|→)/.test(q) || /موازنه|balance/iu.test(q)
+          ? 'chem.balance_equation'
+          : /(?:عنصر|جدول تناوبی|عدد اتمی|element|periodic)/iu.test(q)
+            ? 'chem.periodic_lookup'
+            : 'chem.molar_mass';
+        pushIfRegistered('science.chemistry', chemCap, 'g1');
+      }
+      if (domains.includes('physics') || domains.includes('mechanics') || domains.includes('dimensions')) {
+        const physCap = /(≡|≢|ابعاد|dim_check|dimension)/iu.test(q)
+          ? 'phys.dim_check'
+          : /(ثابت|codata|پلانک|گرانش|بولتزمن|آووگادرو|سرعت نور)/iu.test(q)
+            ? 'phys.constant_lookup'
+            : 'math.compute_expression';
+        pushIfRegistered('science.physics', physCap, 'g1');
       }
       if (domains.includes('astronomy') || domains.includes('aerospace')) {
         pushIfRegistered('astronomy.aerospace', 'math.compute_expression', 'g1');
@@ -573,11 +661,27 @@ export class APCARouter {
       if (domains.includes('coding') || domains.includes('engineering')) {
         pushIfRegistered('engineering.coding', 'logic.check_consistency', 'g1');
       }
+      if (domains.includes('literature') || domains.includes('persian_poetry') || domains.includes('aruz')) {
+        const litCap = /(قافیه|ردیف|رَوی|rhyme)/iu.test(q)
+          ? 'lit.rhyme_detect'
+          : /(آرایه|تشبیه|استعاره|تضاد|طباق|بلاغت|rhetoric)/iu.test(q)
+            ? 'lit.rhetoric_detect'
+            : 'lit.aruz_analyze';
+        pushIfRegistered('literature.persian', litCap, 'g1');
+      }
       if (domains.includes('translation') || domains.includes('language')) {
         pushIfRegistered('language.translation', 'local_dict_translate', 'g1');
       }
+      if (domains.includes('fallacy') || domains.includes('argumentation')) {
+        const argCap = /(ساختار استدلال|مقدمه و نتیجه|arg_structure)/iu.test(q)
+          ? 'phil.arg_structure'
+          : 'phil.fallacy_detect';
+        pushIfRegistered('philosophy.argument', argCap, 'g1');
+      }
       if (domains.includes('philosophy') || domains.includes('epistemology')) {
-        pushIfRegistered('philosophy.analysis', 'phil.traverse_concept_graph', 'g1');
+        if (!domains.includes('fallacy') && !domains.includes('argumentation')) {
+          pushIfRegistered('philosophy.analysis', 'phil.traverse_concept_graph', 'g1');
+        }
         pushIfRegistered('knowledge.rag', 'rag.bm25_retrieve', 'g1');
         if (/(اثبات|برهان|proof|logic|منطق)/iu.test(q)) {
           pushIfRegistered('math.logic', 'logic.extract_proof_steps', 'g1');
@@ -587,9 +691,21 @@ export class APCARouter {
         pushIfRegistered('knowledge.rag', 'rag.bm25_retrieve', 'g1');
       }
 
+      const STRICT_TOOL_IDS = new Set([
+        'math.engine',
+        'logic.engine',
+        'science.chemistry',
+        'science.physics',
+        'literature.persian',
+        'philosophy.argument',
+        'verification.verifier',
+        'astronomy.aerospace',
+        'engineering.coding',
+      ]);
       for (const item of shortlist) {
         if (steps.length >= maxSteps) break;
         if (!shortlistIds.has(item.moduleId)) continue;
+        if (STRICT_TOOL_IDS.has(item.moduleId)) continue;
         if (item.score >= 1.5 && !steps.some((s) => s.moduleId === item.moduleId)) {
           pushIfRegistered(item.moduleId, item.manifest.capabilities[0], 'g2');
         }
